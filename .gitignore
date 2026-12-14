@@ -24,6 +24,7 @@ data/*.csv
 *.sqlite3
 *.db-wal
 *.db-shm
+!deployment/dashboard.db
 backend/output/
 output/
 reports/
