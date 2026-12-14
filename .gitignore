@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Input datasets (DO NOT COMMIT)
+data/*.csv
+!data/.gitkeep
+
+# Generated databases, reports, and scratch files
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+backend/output/
+output/
+reports/
+.env
+.DS_Store
+Thumbs.db
