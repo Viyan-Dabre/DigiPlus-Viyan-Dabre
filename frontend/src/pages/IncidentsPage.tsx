@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Grid3x3, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Grid3x3, Search, X } from "lucide-react";
 import { api } from "../services/api";
 import type { HeatmapFocus, Incident, TimezoneMode } from "../types/api";
+import { downloadCsv } from "../utils/csv";
 import { formatTimestamp } from "../utils/format";
 
 interface IncidentsPageProps {
@@ -138,6 +139,47 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
             </option>
           ))}
         </select>
+
+        <button
+          type="button"
+          disabled={incidents.length === 0}
+          onClick={() => {
+            const dateStr = new Date().toISOString().slice(0, 10);
+            downloadCsv(
+              `signalshift-incidents-${dateStr}.csv`,
+              [
+                "Incident ID",
+                "Site ID",
+                "Vendor",
+                "Cluster",
+                "Classification",
+                "Start Timestamp",
+                "End Timestamp",
+                "Timezone",
+                "Duration (min)",
+                "Affected Cells",
+                "Maintenance Ticket",
+              ],
+              incidents.map((inc) => [
+                inc.incident_id,
+                inc.site_id,
+                inc.vendor,
+                inc.cluster,
+                inc.classification,
+                timezone === "UTC" ? inc.start_utc : inc.start_ist,
+                timezone === "UTC" ? inc.end_utc : inc.end_ist,
+                timezone,
+                inc.duration_minutes,
+                inc.affected_cells.join("; "),
+                inc.maintenance_ticket ?? "",
+              ])
+            );
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[var(--brand-border)] bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)] hover:bg-[#DFE9FF] disabled:opacity-50 transition-colors"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>Export CSV ({incidents.length})</span>
+        </button>
       </div>
 
       {error && (

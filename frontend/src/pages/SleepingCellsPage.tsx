@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, Grid3x3, Moon } from "lucide-react";
+import { AlertCircle, Download, Grid3x3, Moon } from "lucide-react";
 import {
   CartesianGrid,
   Legend,
@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { api } from "../services/api";
 import type { HeatmapFocus, SleepingCellSuspect, TimezoneMode } from "../types/api";
+import { downloadCsv } from "../utils/csv";
 import { formatBytes, formatTimestamp } from "../utils/format";
 
 interface SleepingCellsPageProps {
@@ -106,9 +107,57 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
       {/* Suspects List */}
       <div className="space-y-3">
         <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-4 shadow-xs">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--brand-text)]">
-            <Moon className="h-4 w-4 text-amber-600" />
-            <span>Detected Sleeping Cells ({suspects.length})</span>
+          <div className="flex items-center justify-between gap-2 text-sm font-semibold text-[var(--brand-text)]">
+            <div className="flex items-center gap-2">
+              <Moon className="h-4 w-4 text-amber-600" />
+              <span>Detected Sleeping Cells ({suspects.length})</span>
+            </div>
+            <button
+              type="button"
+              disabled={suspects.length === 0}
+              onClick={() => {
+                const dateStr = new Date().toISOString().slice(0, 10);
+                downloadCsv(
+                  `signalshift-sleeping-cells-${dateStr}.csv`,
+                  [
+                    "Cell ID",
+                    "Site ID",
+                    "Vendor",
+                    "Cluster",
+                    "Start Timestamp",
+                    "End Timestamp",
+                    "Timezone",
+                    "Silent Duration (min)",
+                    "Yesterday Bytes",
+                    "Today Bytes",
+                    "Traffic Reduction (%)",
+                    "Availability (%)",
+                    "Connected Users",
+                    "Historical Busy Slots",
+                  ],
+                  suspects.map((sc) => [
+                    sc.cell_id,
+                    sc.site_id,
+                    sc.vendor,
+                    sc.cluster,
+                    timezone === "UTC" ? sc.start_utc : sc.start_ist,
+                    timezone === "UTC" ? sc.end_utc : sc.end_ist,
+                    timezone,
+                    sc.silent_duration_minutes,
+                    sc.previous_day_bytes,
+                    sc.current_day_bytes,
+                    sc.traffic_reduction_pct,
+                    sc.availability_pct,
+                    sc.connected_users,
+                    `${sc.historical_busy_slots}/${sc.matched_slots_count}`,
+                  ])
+                );
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border border-[var(--brand-border)] bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)] hover:bg-[#DFE9FF] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export CSV</span>
+            </button>
           </div>
           <p className="text-xs text-[var(--brand-text-secondary)] mt-1">
             Cells reporting 100% availability (300s) with zero connected users and
