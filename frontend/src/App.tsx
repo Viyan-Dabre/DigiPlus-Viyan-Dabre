@@ -7,6 +7,7 @@ import { OverviewPage } from "./pages/OverviewPage";
 import { SleepingCellsPage } from "./pages/SleepingCellsPage";
 import { api } from "./services/api";
 import type {
+  HeatmapFocus,
   NavPage,
   SummaryResponse,
   TimezoneMode,
@@ -20,17 +21,20 @@ export const App: React.FC = () => {
 
   const [summaryData, setSummaryData] = useState<SummaryResponse | null>(null);
   const [trafficSeries, setTrafficSeries] = useState<TrafficPoint[]>([]);
+  const [changeRequestApplied, setChangeRequestApplied] = useState(false);
+  const [heatmapFocus, setHeatmapFocus] = useState<HeatmapFocus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([api.getSummary(), api.getTraffic()])
-      .then(([sRes, tRes]) => {
+    Promise.all([api.getSummary(), api.getTraffic(), api.getChangeRequest()])
+      .then(([sRes, tRes, crRes]) => {
         if (!active) return;
         setSummaryData(sRes);
         setTrafficSeries(tRes.series);
+        setChangeRequestApplied(Boolean(crRes.change_request.applied));
         setError(null);
       })
       .catch((err) => {
@@ -88,6 +92,7 @@ export const App: React.FC = () => {
               summaryData={summaryData}
               trafficSeries={trafficSeries}
               timezone={timezone}
+              changeRequestApplied={changeRequestApplied}
               onNavigate={setActivePage}
             />
           )}

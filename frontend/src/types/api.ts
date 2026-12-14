@@ -7,6 +7,16 @@ export type NavPage =
   | "sleeping"
   | "diagnostics";
 
+export interface HeatmapFocus {
+  site?: string;
+  cell?: string;
+  startSlot: number;
+  endSlot: number;
+  highlightStartSlot?: number;
+  highlightEndSlot?: number;
+  label?: string;
+}
+
 export interface ApiEnvelope<T> {
   handover_ref: string;
   data: T;

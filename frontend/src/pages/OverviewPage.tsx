@@ -1,10 +1,13 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Activity,
   AlertOctagon,
   CalendarClock,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
   Database,
+  FileText,
   Gauge,
   Moon,
   Wrench,
@@ -34,6 +37,7 @@ interface OverviewPageProps {
   summaryData: SummaryResponse;
   trafficSeries: TrafficPoint[];
   timezone: TimezoneMode;
+  changeRequestApplied: boolean;
   onNavigate: (page: NavPage) => void;
 }
 
@@ -41,6 +45,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   summaryData,
   trafficSeries,
   timezone,
+  changeRequestApplied,
   onNavigate,
 }) => {
   const {
@@ -49,6 +54,53 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     sleeping_summary,
     vendor_breakdown,
   } = summaryData;
+  const [copied, setCopied] = useState(false);
+
+  const obsStart = formatTimestamp(
+    summary.observation_start_utc,
+    summary.observation_start_ist,
+    timezone
+  );
+  const obsEnd = formatTimestamp(
+    summary.observation_end_utc,
+    summary.observation_end_ist,
+    timezone
+  );
+  const longestText = summary.longest_unplanned_incident
+    ? `The longest unplanned incident affected site ${summary.longest_unplanned_incident.site_id} for ${summary.longest_unplanned_incident.duration_minutes} minutes (${summary.longest_unplanned_incident.incident_id}).`
+    : "No unplanned incidents were detected.";
+  const correctionNote = changeRequestApplied
+    ? "Revised dataset active (late backfill applied with 3-interval incident threshold)."
+    : "Baseline dataset active (late correction not yet applied).";
+
+  const handoverText = `During ${obsStart} to ${obsEnd}, the network carried ${formatNumber(
+    summary.total_traffic_gb
+  )} GB of downlink traffic across ${summary.total_cells} cells (${summary.total_sites} sites). ${summary.unplanned_incidents} unplanned and ${summary.planned_incidents} planned site incidents were detected. ${longestText} ${summary.sleeping_cell_count} sleeping-cell suspects require investigation, and ${formatNumber(
+    summary.unexpected_missing_readings
+  )} active interval readings were missing (${summary.data_completeness_pct.toFixed(
+    2
+  )}% completeness). ${correctionNote}`;
+
+  const handleCopySummary = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(handoverText);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = handoverText;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
 
   const chartData = trafficSeries.map((pt) => ({
     ...pt,
@@ -120,6 +172,51 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           tone="success"
         />
       </div>
+
+      {/* Shift Handover Summary */}
+      <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-[var(--brand-lavender)] text-[var(--brand-secondary-dark)]">
+              <FileText className="h-4 w-4" />
+            </div>
+            <h3 className="text-sm font-semibold text-[var(--brand-text)]">
+              Shift Handover Summary
+            </h3>
+            <span
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                changeRequestApplied
+                  ? "bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)]"
+                  : "bg-[var(--brand-lavender)] text-[var(--brand-secondary-dark)]"
+              }`}
+            >
+              {changeRequestApplied ? "Revised Dataset" : "Baseline Dataset"}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--brand-border)] bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)] hover:bg-[#DFE9FF] transition-colors"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-700" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <ClipboardCopy className="h-3.5 w-3.5" />
+                <span>Copy Summary</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <p className="text-xs sm:text-sm text-[var(--brand-text)] leading-relaxed bg-[var(--brand-bg)] border border-[var(--brand-border)] rounded-lg px-3.5 py-2.5">
+          {handoverText}
+        </p>
+      </section>
 
       {/* Main 48h Traffic Chart + Incident Breakdown */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
