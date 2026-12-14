@@ -2,6 +2,7 @@ import type {
   AnswersResponse,
   ApiEnvelope,
   CellDetailResponse,
+  ChangeRequestResponse,
   HeatmapResponse,
   Incident,
   PipelineStatsResponse,
@@ -94,6 +95,7 @@ export const api = {
     );
   },
   getPipelineStats: () => fetchApi<PipelineStatsResponse>("/api/pipeline/stats"),
+  getChangeRequest: () => fetchApi<ChangeRequestResponse>("/api/change-request"),
   getCellDetail: (cellId: string) =>
     fetchApi<CellDetailResponse>(`/api/cells/${encodeURIComponent(cellId)}`),
 };

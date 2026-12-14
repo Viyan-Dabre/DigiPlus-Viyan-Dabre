@@ -504,3 +504,21 @@ def get_pipeline_stats(request: Request):
         )
     finally:
         conn.close()
+
+
+@router.get("/change-request")
+def get_change_request(request: Request):
+    conn = _db_conn(request)
+    try:
+        cr = load_kv(
+            conn,
+            "change_request",
+            {
+                "applied": False,
+                "min_down_intervals_before": 2,
+                "min_down_intervals_after": None,
+            },
+        )
+        return api_envelope({"change_request": cr})
+    finally:
+        conn.close()

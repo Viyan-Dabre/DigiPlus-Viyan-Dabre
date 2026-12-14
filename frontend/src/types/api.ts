@@ -302,3 +302,48 @@ export interface CellDetailResponse {
   incidents: Incident[];
   sleeping_detail: SleepingCellSuspect | null;
 }
+
+export interface ChangeRequestSnapshot {
+  clean_readings: number;
+  missing_readings: number;
+  total_traffic_bytes: number;
+  total_traffic_gb: number;
+  mean_prb_pct: number;
+  planned_incidents: number;
+  unplanned_incidents: number;
+  merged_incidents: number;
+  qualifying_cell_outages: number;
+}
+
+export interface ChangeRequestResponse {
+  change_request: {
+    applied: boolean;
+    applied_at_utc?: string;
+    late_file?: string;
+    reread_original_kpi_csv?: boolean;
+    processing_duration_seconds?: number;
+    min_down_intervals_before: number;
+    min_down_intervals_after: number | null;
+    late_row_stats?: {
+      late_rows_received: number;
+      new_readings_inserted: number;
+      existing_readings_replaced: number;
+      stale_or_duplicate_ignored: number;
+      affected_cells_count: number;
+      affected_sites_count: number;
+      affected_cells: string[];
+      affected_sites: string[];
+    };
+    original?: ChangeRequestSnapshot;
+    revised?: ChangeRequestSnapshot;
+    differences?: {
+      clean_readings_delta: number;
+      missing_readings_delta: number;
+      traffic_bytes_delta: number;
+      traffic_gb_delta: number;
+      planned_incidents_delta: number;
+      unplanned_incidents_delta: number;
+      merged_incidents_delta: number;
+    };
+  };
+}

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Cpu, SlidersHorizontal } from "lucide-reac
 import { api } from "../services/api";
 import type {
   AnswersResponse,
+  ChangeRequestResponse,
   PipelineStatsResponse,
   TimezoneMode,
 } from "../types/api";
@@ -17,17 +18,19 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
 }) => {
   const [stats, setStats] = useState<PipelineStatsResponse | null>(null);
   const [answers, setAnswers] = useState<AnswersResponse["answers"] | null>(null);
+  const [changeReq, setChangeReq] = useState<ChangeRequestResponse["change_request"] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([api.getPipelineStats(), api.getAnswers()])
-      .then(([sRes, aRes]) => {
+    Promise.all([api.getPipelineStats(), api.getAnswers(), api.getChangeRequest()])
+      .then(([sRes, aRes, crRes]) => {
         if (!active) return;
         setStats(sRes);
         setAnswers(aRes.answers);
+        setChangeReq(crRes.change_request);
         setError(null);
       })
       .catch((err) => {
@@ -165,15 +168,132 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
                 <dd className="font-mono font-semibold text-slate-900 text-right">{answers.A5}</dd>
               </div>
               <div className="py-2 flex justify-between gap-4">
-                <dt className="text-slate-600">A6 / A7: Post-change-request values</dt>
-                <dd className="font-mono text-amber-700 font-semibold uppercase">
-                  {answers.change_request_status} (null)
+                <dt className="text-slate-600">A6: Revised total traffic (GB)</dt>
+                <dd className="font-mono font-semibold text-[var(--brand-primary-dark)]">
+                  {answers.A6 !== null ? answers.A6.toFixed(2) : "Pending"}
+                </dd>
+              </div>
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-slate-600">A7: Revised unplanned incidents</dt>
+                <dd className="font-mono font-semibold text-[var(--brand-primary-dark)]">
+                  {answers.A7 !== null ? answers.A7 : "Pending"}
                 </dd>
               </div>
             </dl>
           </section>
         </div>
       </div>
+
+      {/* Change Request Comparison Section */}
+      {changeReq && (
+        <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--brand-text)]">
+                Change Request Comparison (Original vs Revised Dataset)
+              </h3>
+              <p className="text-xs text-[var(--brand-text-secondary)] mt-0.5">
+                {changeReq.applied
+                  ? `Applied ${changeReq.late_file ?? "kpi_late.csv"} incrementally without re-reading kpi_5min.csv (${changeReq.processing_duration_seconds}s).`
+                  : "Change request has not been applied yet; dashboard is showing baseline dataset."}
+              </p>
+            </div>
+            <span
+              className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+                changeReq.applied
+                  ? "bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)]"
+                  : "bg-[var(--brand-lavender)] text-[var(--brand-secondary-dark)]"
+              }`}
+            >
+              {changeReq.applied ? "Revised Dataset Active" : "Baseline Dataset Active"}
+            </span>
+          </div>
+
+          {changeReq.applied && changeReq.original && changeReq.revised && changeReq.differences && changeReq.late_row_stats && (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--brand-bg)] rounded-lg p-3 border border-[var(--brand-border)] text-xs">
+                <div>
+                  <div className="text-[var(--brand-text-secondary)]">Late Rows Processed</div>
+                  <div className="font-bold text-[var(--brand-text)] mt-0.5">
+                    {formatNumber(changeReq.late_row_stats.late_rows_received)} (
+                    {changeReq.late_row_stats.new_readings_inserted} new,{" "}
+                    {changeReq.late_row_stats.existing_readings_replaced} replaced)
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--brand-text-secondary)]">Stale / Ignored</div>
+                  <div className="font-bold text-[var(--brand-text)] mt-0.5">
+                    {formatNumber(changeReq.late_row_stats.stale_or_duplicate_ignored)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--brand-text-secondary)]">Affected Cells</div>
+                  <div className="font-bold text-[var(--brand-text)] mt-0.5">
+                    {changeReq.late_row_stats.affected_cells_count}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--brand-text-secondary)]">Affected Sites</div>
+                  <div className="font-bold text-[var(--brand-text)] mt-0.5">
+                    {changeReq.late_row_stats.affected_sites_count}
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto" role="region" aria-label="Change request comparison" tabIndex={0}>
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--brand-border)] text-[var(--brand-text-secondary)]">
+                      <th className="py-2 pr-3 font-semibold">Metric</th>
+                      <th className="py-2 pr-3 font-semibold text-right">Original Dataset</th>
+                      <th className="py-2 pr-3 font-semibold text-right">Revised Dataset</th>
+                      <th className="py-2 font-semibold text-right">Difference</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    <tr>
+                      <td className="py-2 pr-3 text-[var(--brand-text)]">Downlink Traffic (GB)</td>
+                      <td className="py-2 pr-3 text-right font-mono">{changeReq.original.total_traffic_gb.toFixed(2)} GB</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold text-[var(--brand-primary-dark)]">{changeReq.revised.total_traffic_gb.toFixed(2)} GB</td>
+                      <td className="py-2 text-right font-mono">+{changeReq.differences.traffic_gb_delta.toFixed(4)} GB ({formatNumber(changeReq.differences.traffic_bytes_delta)} B)</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-3 text-[var(--brand-text)]">Clean Readings</td>
+                      <td className="py-2 pr-3 text-right font-mono">{formatNumber(changeReq.original.clean_readings)}</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold text-[var(--brand-primary-dark)]">{formatNumber(changeReq.revised.clean_readings)}</td>
+                      <td className="py-2 text-right font-mono">{changeReq.differences.clean_readings_delta >= 0 ? "+" : ""}{formatNumber(changeReq.differences.clean_readings_delta)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-3 text-[var(--brand-text)]">Missing Readings</td>
+                      <td className="py-2 pr-3 text-right font-mono">{formatNumber(changeReq.original.missing_readings)}</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold text-[var(--brand-primary-dark)]">{formatNumber(changeReq.revised.missing_readings)}</td>
+                      <td className="py-2 text-right font-mono">{changeReq.differences.missing_readings_delta}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-3 text-[var(--brand-text)]">Planned Incidents</td>
+                      <td className="py-2 pr-3 text-right font-mono">{changeReq.original.planned_incidents}</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold text-blue-700">{changeReq.revised.planned_incidents}</td>
+                      <td className="py-2 text-right font-mono">{changeReq.differences.planned_incidents_delta}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-3 text-[var(--brand-text)]">Unplanned Incidents</td>
+                      <td className="py-2 pr-3 text-right font-mono">{changeReq.original.unplanned_incidents}</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold text-red-700">{changeReq.revised.unplanned_incidents}</td>
+                      <td className="py-2 text-right font-mono">{changeReq.differences.unplanned_incidents_delta}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-3 text-[var(--brand-text)]">Minimum Down Intervals</td>
+                      <td className="py-2 pr-3 text-right font-mono">{changeReq.min_down_intervals_before}</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold text-[var(--brand-primary-dark)]">{changeReq.min_down_intervals_after}</td>
+                      <td className="py-2 text-right font-mono">+{(changeReq.min_down_intervals_after ?? 2) - changeReq.min_down_intervals_before}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       {/* Data Dictionary Discrepancy + Vendor PRB Verification */}
       <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4">
