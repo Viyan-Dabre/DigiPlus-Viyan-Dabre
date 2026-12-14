@@ -83,8 +83,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def unhandled_exception_handler(
         request: Request, exc: Exception
     ) -> JSONResponse:
+        # Never expose internal paths, SQL details, or stack traces to clients.
         return error_envelope(
             status_code=500,
             message="Internal server error",
-            details=str(exc),
         )

@@ -168,6 +168,16 @@ def get_answers(request: Request):
         conn.close()
 
 
+def _parse_query_timestamp(ts_str: str) -> int:
+    try:
+        return parse_utc_timestamp(ts_str)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid timestamp query parameter; expected ISO-8601 UTC format.",
+        ) from exc
+
+
 @router.get("/traffic")
 def get_traffic(
     request: Request,
@@ -180,10 +190,10 @@ def get_traffic(
         params: list[int] = []
         if start:
             clauses.append("ts_epoch >= ?")
-            params.append(parse_utc_timestamp(start))
+            params.append(_parse_query_timestamp(start))
         if end:
             clauses.append("ts_epoch <= ?")
-            params.append(parse_utc_timestamp(end))
+            params.append(_parse_query_timestamp(end))
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = conn.execute(
@@ -244,10 +254,10 @@ def get_incidents(
             params.extend([q, q, q, q])
         if start:
             clauses.append("end_epoch > ?")
-            params.append(parse_utc_timestamp(start))
+            params.append(_parse_query_timestamp(start))
         if end:
             clauses.append("start_epoch < ?")
-            params.append(parse_utc_timestamp(end))
+            params.append(_parse_query_timestamp(end))
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         order_col = {

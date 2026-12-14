@@ -369,6 +369,12 @@ def worker_loop(
                 },
             )
         )
+    except Exception as exc:
+        try:
+            meta_queue.put(("ERROR", worker_id, repr(exc)))
+        except Exception:
+            pass
+        raise
     finally:
         conn.close()
         if db_file.exists():

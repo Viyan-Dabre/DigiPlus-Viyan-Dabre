@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import multiprocessing as mp
+import queue
 import tempfile
 import time
 from pathlib import Path
@@ -37,11 +38,103 @@ from backend.traffic import bytes_to_gb
 from backend.workers import CellMeta, worker_loop
 
 
+REQUIRED_CELLS_COLUMNS = {
+    "cell_id",
+    "site_id",
+    "cluster",
+    "vendor",
+    "band_mhz",
+    "status",
+    "decommissioned_at",
+}
+REQUIRED_MAINTENANCE_COLUMNS = {
+    "ticket",
+    "site_id",
+    "activity",
+    "start_ist",
+    "end_ist",
+}
+REQUIRED_KPI_COLUMNS = {
+    "ingest_seq",
+    "ts",
+    "cell_id",
+    "dl_bytes_total",
+    "prb_util",
+    "rrc_conn",
+    "avail_sec",
+}
+
+
+def _validate_csv_header(
+    fieldnames: Optional[list[str]], required: set[str], label: str
+) -> dict[str, int]:
+    if not fieldnames:
+        raise ValueError(f"{label} CSV is empty or missing a header row.")
+    col_idx = {name.strip(): idx for idx, name in enumerate(fieldnames)}
+    missing = sorted(required - set(col_idx))
+    if missing:
+        raise ValueError(
+            f"{label} CSV is missing required columns: {', '.join(missing)}"
+        )
+    return col_idx
+
+
+def _put_to_worker(
+    in_queue: mp.Queue, proc: mp.Process, wid: int, msg: Any
+) -> None:
+    while True:
+        try:
+            in_queue.put(msg, timeout=0.5)
+            return
+        except queue.Full:
+            if not proc.is_alive():
+                raise RuntimeError(
+                    f"Worker {wid} terminated unexpectedly (exitcode={proc.exitcode}) during streaming."
+                )
+
+
+def _recv_worker_messages(
+    meta_queue: mp.Queue,
+    processes: list[mp.Process],
+    expected_type: str,
+) -> list[tuple]:
+    received: list[tuple] = []
+    expected_count = len(processes)
+    while len(received) < expected_count:
+        try:
+            msg = meta_queue.get(timeout=0.5)
+        except queue.Empty:
+            for wid, proc in enumerate(processes):
+                if not proc.is_alive() and proc.exitcode not in (0, None):
+                    raise RuntimeError(
+                        f"Worker {wid} crashed unexpectedly with exit code {proc.exitcode}."
+                    )
+            continue
+
+        msg_type = msg[0]
+        if msg_type == "ERROR":
+            _, wid, err_msg = msg
+            raise RuntimeError(f"Worker {wid} failed: {err_msg}")
+        if msg_type != expected_type:
+            raise RuntimeError(
+                f"Unexpected worker message {msg_type!r}; expected {expected_type!r}."
+            )
+        received.append(msg)
+    return received
+
+
 def load_cells_metadata(cells_csv: Path) -> dict[str, CellMeta]:
     """Load cell inventory and decommission metadata from cells.csv."""
+    if not cells_csv.exists():
+        raise FileNotFoundError(f"Missing cells metadata CSV: {cells_csv}")
     cells: dict[str, CellMeta] = {}
     with cells_csv.open("r", encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
+        _validate_csv_header(
+            list(reader.fieldnames) if reader.fieldnames else None,
+            REQUIRED_CELLS_COLUMNS,
+            "cells",
+        )
         for row in reader:
             decomm_str = (row.get("decommissioned_at") or "").strip()
             decomm_ep = parse_utc_timestamp(decomm_str) if decomm_str else None
@@ -55,6 +148,8 @@ def load_cells_metadata(cells_csv: Path) -> dict[str, CellMeta]:
                 status=row["status"].strip().lower(),
                 decommissioned_at_epoch=decomm_ep,
             )
+    if not cells:
+        raise ValueError("cells CSV contains zero cell records.")
     return cells
 
 
@@ -62,10 +157,19 @@ def load_maintenance_windows(
     maintenance_csv: Path,
 ) -> tuple[dict[str, list[MaintenanceWindow]], list[MaintenanceWindow]]:
     """Load maintenance windows and convert IST boundaries to UTC epochs."""
+    if not maintenance_csv.exists():
+        raise FileNotFoundError(
+            f"Missing maintenance schedule CSV: {maintenance_csv}"
+        )
     by_site: dict[str, list[MaintenanceWindow]] = {}
     all_windows: list[MaintenanceWindow] = []
     with maintenance_csv.open("r", encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
+        _validate_csv_header(
+            list(reader.fieldnames) if reader.fieldnames else None,
+            REQUIRED_MAINTENANCE_COLUMNS,
+            "maintenance",
+        )
         for row in reader:
             start_ist = row["start_ist"].strip()
             end_ist = row["end_ist"].strip()
@@ -90,6 +194,8 @@ def run_pipeline(
     """Execute the end-to-end streaming pipeline with configured worker processes."""
     if cfg.workers < 1:
         raise ValueError("workers must be >= 1")
+    if not cfg.kpi_csv.exists():
+        raise FileNotFoundError(f"Missing KPI input CSV: {cfg.kpi_csv}")
 
     t0 = time.perf_counter()
 
@@ -144,8 +250,8 @@ def run_pipeline(
         try:
             with cfg.kpi_csv.open("r", encoding="utf-8", newline="") as fh:
                 reader = csv.reader(fh)
-                header = next(reader)
-                col_idx = {name.strip(): idx for idx, name in enumerate(header)}
+                header = next(reader, None)
+                col_idx = _validate_csv_header(header, REQUIRED_KPI_COLUMNS, "KPI")
                 i_seq = col_idx["ingest_seq"]
                 i_ts = col_idx["ts"]
                 i_cell = col_idx["cell_id"]
@@ -173,23 +279,25 @@ def run_pipeline(
                     buf = batches[wid]
                     buf.append(record)
                     if len(buf) >= cfg.batch_size:
-                        in_queues[wid].put(("BATCH", buf))
+                        _put_to_worker(in_queues[wid], processes[wid], wid, ("BATCH", buf))
                         batches[wid] = []
 
             for wid in range(cfg.workers):
                 if batches[wid]:
-                    in_queues[wid].put(("BATCH", batches[wid]))
+                    _put_to_worker(
+                        in_queues[wid], processes[wid], wid, ("BATCH", batches[wid])
+                    )
                     batches[wid] = []
-                in_queues[wid].put(("FLUSH", None))
+                _put_to_worker(in_queues[wid], processes[wid], wid, ("FLUSH", None))
 
             min_ts_global: Optional[int] = None
             max_ts_global: Optional[int] = None
             total_raw_rows = 0
             total_clean_rows = 0
 
-            for _ in range(cfg.workers):
-                msg_type, wid, w_raw, w_clean, w_min, w_max = meta_queue.get()
-                assert msg_type == "INGESTED"
+            for _, wid, w_raw, w_clean, w_min, w_max in _recv_worker_messages(
+                meta_queue, processes, "INGESTED"
+            ):
                 total_raw_rows += w_raw
                 total_clean_rows += w_clean
                 if w_min is not None and (
@@ -228,9 +336,9 @@ def run_pipeline(
             all_sleeping: list[SleepingCellSuspect] = []
             heatmap_rows: dict[str, list[str]] = {}
 
-            for _ in range(cfg.workers):
-                msg_type, wid, payload = meta_queue.get()
-                assert msg_type == "ANALYZED"
+            for _, wid, payload in _recv_worker_messages(
+                meta_queue, processes, "ANALYZED"
+            ):
                 for i in range(total_slots):
                     traffic_buckets[i] += payload["traffic_buckets"][i]
                     prb_sum_buckets[i] += payload["prb_sum_buckets"][i]
@@ -245,11 +353,17 @@ def run_pipeline(
                 for cid, hrow in payload["heatmap_rows"].items():
                     heatmap_rows[cid] = list(hrow)
 
-        finally:
+        except Exception:
             for p in processes:
-                p.join(timeout=30)
                 if p.is_alive():
                     p.terminate()
+            raise
+        finally:
+            for p in processes:
+                p.join(timeout=10)
+                if p.is_alive():
+                    p.terminate()
+                    p.join(timeout=5)
 
     # Merge site-level incidents deterministically across all sites
     merged_incidents: list[MergedIncident] = merge_site_incidents(

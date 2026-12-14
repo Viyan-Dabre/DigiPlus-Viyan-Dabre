@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Optional
@@ -144,8 +145,11 @@ def load_kv(conn: sqlite3.Connection, key: str, default: Any = None) -> Any:
 
 
 def persist_pipeline_results(db_path: Path, results: dict[str, Any]) -> None:
-    """Persist complete pipeline output into SQLite atomically."""
-    conn = init_analytics_db(db_path)
+    """Persist complete pipeline output into SQLite atomically via temp file + os.replace."""
+    tmp_path = db_path.with_name(f"{db_path.name}.tmp")
+    if tmp_path.exists():
+        tmp_path.unlink()
+    conn = init_analytics_db(tmp_path)
     try:
         with conn:
             for key in (
@@ -299,3 +303,4 @@ def persist_pipeline_results(db_path: Path, results: dict[str, Any]) -> None:
             )
     finally:
         conn.close()
+    os.replace(tmp_path, db_path)

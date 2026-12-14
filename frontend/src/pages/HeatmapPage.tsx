@@ -56,6 +56,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [selectedCell, setSelectedCell] = useState<CellDetailResponse | null>(null);
   const [cellLoading, setCellLoading] = useState(false);
+  const [cellError, setCellError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -339,9 +340,17 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
                           type="button"
                           onClick={() => {
                             setCellLoading(true);
+                            setCellError(null);
                             api
                               .getCellDetail(cell.cell_id)
                               .then(setSelectedCell)
+                              .catch((err) =>
+                                setCellError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Failed to load cell details"
+                                )
+                              )
                               .finally(() => setCellLoading(false));
                           }}
                           style={{ height: `${ROW_HEIGHT}px` }}
@@ -371,9 +380,17 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
                     onClick={() => {
                       if (!hoverInfo) return;
                       setCellLoading(true);
+                      setCellError(null);
                       api
                         .getCellDetail(hoverInfo.cell.cell_id)
                         .then(setSelectedCell)
+                        .catch((err) =>
+                          setCellError(
+                            err instanceof Error
+                              ? err.message
+                              : "Failed to load cell details"
+                          )
+                        )
                         .finally(() => setCellLoading(false));
                     }}
                     style={{
@@ -432,9 +449,13 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
         )}
       </div>
       {/* Selected Cell Drilldown Panel */}
-      {(cellLoading || selectedCell) && (
+      {(cellLoading || cellError || selectedCell) && (
         <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
-          {cellLoading && !selectedCell ? (
+          {cellError ? (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+              {cellError}
+            </div>
+          ) : cellLoading && !selectedCell ? (
             <div className="text-xs text-slate-500">Loading cell telemetry...</div>
           ) : (
             selectedCell && (
