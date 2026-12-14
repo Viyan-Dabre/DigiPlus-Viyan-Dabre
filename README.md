@@ -204,18 +204,27 @@ Every JSON response returned by the FastAPI backend—including success payloads
 
 ---
 
-## Testing Instructions
+## Testing & Independent Verification Instructions
 
-Run the automated Pytest suite (unit tests for R1–R7, sleeping cells, multi-worker parity, and API `handover_ref` contract):
+Run the automated Pytest suite (unit tests for R1–R7, sleeping cells, worker failure propagation, multi-worker parity, and API `handover_ref` contract):
 
 ```bash
 pytest -v
 ```
+
+Run the independent SQLite window-function verification and sleeping-cell sensitivity audit (streams the raw CSVs into an isolated SQLite database without reusing production analytics code, exiting non-zero on any mismatch):
+
+```bash
+python scripts/verify_results.py
+```
+
+- Cross-checks all 13 production metrics (`raw_readings`, `clean_readings`, `duplicates_removed`, `unexpected_missing_readings`, `counter_resets`, `total_traffic_bytes`, `total_traffic_gb`, `mean_prb_pct`, `qualifying_cell_outages`, `merged_incidents`, `planned_incidents`, `unplanned_incidents`, `sleeping_cell_ids`).
+- Evaluates sleeping-cell sensitivity across `50 / 100 / 250 MB` Day-1 thresholds and `20 / 30 / 45 min` silent durations, confirming the exact 6 suspects (`MH1745-2`, `MH6468-3`, `MH6605-1`, `MH6976-3`, `MH8393-1`, `MH9384-2`) across all 9 combinations.
 
 ---
 
 ## Assumptions, Limitations & Deliberately Excluded Features
 
 - **Assumptions**: All 480 cells share a uniform 5-minute UTC reporting grid spanning 48 hours (`576` intervals); counter restarts never exceed the counter's value before reset within a single missing-interval span.
-- **Limitations**: `A6` and `A7` (post-change-request traffic and unplanned incident counts) remain `null` (`pending`) until the future change request specification is provided.
+- **Limitations**: `A6` and `A7` (post-change-request traffic and unplanned incident counts) remain `null` (`pending`) until the future change request specification is provided. Live headless browser automation was not executed because neither Chrome remote debugging nor Playwright Chromium is installed in this environment; all API endpoints, Vite proxy routes, and the production TypeScript/Vite build were verified directly.
 - **Deliberately Excluded**: User authentication/login screens, Kafka/Redis/external databases, ML-based anomaly models (per transparent baseline requirement), and automated data mutation/re-ingestion UI triggers.
