@@ -2,288 +2,252 @@ DGP1.eyJ2IjoxLCJyIjoiMjMxMDE2IiwibiI6IlZpeWFuIERhYnJlIiwicyI6MTc5NzIyNzYwMzkxMSw
 
 # SignalShift — Network Operations Console
 
-SignalShift is an end-to-end telecom Network Operations Centre (NOC) analytics and monitoring console designed to process 5-minute cell KPI streams across 480 cells (160 sites) over 48 hours and answer three core operational questions:
+SignalShift is an end-to-end telecom Network Operations Centre (NOC) analytics pipeline and monitoring console. It processes 5-minute performance counters across **480 cells** (**160 sites**) over **48 hours** to answer three operational questions:
 
-1. **What broke during the observation period?** (Site-level outage incident detection and planned/unplanned maintenance classification)
-2. **How much traffic did the network carry?** (Cumulative downlink counter delta calculation handling counter resets and missing intervals)
-3. **Which cells report themselves as healthy but unexpectedly carry no traffic?** (Explainable Day-2 vs Day-1 time-matched sleeping-cell detection)
+1. **What broke?** Site-level outage detection with IST-to-UTC planned maintenance classification.
+2. **How much traffic did the network carry?** Chronological cumulative downlink byte accounting with counter-reset and missing-interval handling.
+3. **Which cells are silently failing?** Explainable Day-2 vs. Day-1 time-matched sleeping-cell detection.
 
----
+- **Live Application**: https://signalshift-noc.onrender.com
+- **GitHub Repository**: https://github.com/Viyan-Dabre/DigiPlus-Viyan-Dabre
+- **Health Check**: https://signalshift-noc.onrender.com/api/health
 
-## Technology Stack
-
-- **Backend**: Python 3.11+, FastAPI, Uvicorn, Pydantic, `csv` module, `multiprocessing` (`spawn`), SQLite
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS v4, Lucide React, Recharts, HTML5 Canvas (virtualized 480 × 576 matrix)
-- **Testing**: Pytest + FastAPI `TestClient`
+> **Note on Hosting**: The live demo runs on Render's free tier and may take **50 seconds or longer** to wake from cold start after periods of inactivity.
 
 ---
 
-## Architecture
+## Quick Start
 
-1. **Streaming Ingestion & Partitioning (`backend/pipeline.py`, `backend/workers.py`)**:
-   - Loads static inventory (`data/cells.csv`) and maintenance windows (`data/maintenance.csv`).
-   - Deterministically partitions sites across `N` worker processes (`site_id -> worker_id`) so all 3 cells of a site always route to the same worker.
-   - Streams `data/kpi_5min.csv` row-by-row via Python's `csv.reader` into bounded `multiprocessing.Queue` batches (no `pandas.read_csv`, no full-file list/dict in memory).
-   - Each worker maintains a single disk-backed SQLite staging partition (`PRIMARY KEY (cell_id, ts_epoch)`) using `ON CONFLICT DO UPDATE ... WHERE excluded.ingest_seq > staging.ingest_seq` to deduplicate on the fly while preserving late arrivals (including exact 2-hour / 24-interval boundary arrivals).
-2. **Chronological Per-Cell Analytics (`backend/traffic.py`, `backend/normalization.py`, `backend/incidents.py`, `backend/sleeping.py`)**:
-   - Workers stream rows from SQLite in `(cell_id, ts_epoch)` order, computing cumulative byte deltas, counter resets, vendor-normalized PRB utilization, consecutive down-cell runs, and time-matched sleeping-cell runs.
-   - Main process merges qualifying cell outages per site using half-open intervals `[start, end)` (strictly overlapping `next_start < cur_end`, preserving transitive overlaps without merging adjacent touching endpoints) and classifies against IST-to-UTC maintenance windows.
-3. **Persistence & API (`backend/storage.py`, `backend/main.py`, `backend/api/`)**:
-   - Processed results persist to `output/signalshift.db` (SQLite).
-   - FastAPI serves REST endpoints enforcing `"handover_ref": "NOC-3160"` on every JSON response.
-4. **Operations Console (`frontend/src/`)**:
-   - Five interactive views (`Network Overview`, `Incident Explorer`, `Cell Health Map`, `Sleeping Cells`, `Pipeline Diagnostics`) with global UTC/IST timezone switching.
+### 1. Open the Hosted Application
+Visit https://signalshift-noc.onrender.com directly (no login or CSV upload required). It serves the precomputed, sanitized production snapshot (`deployment/dashboard.db`).
 
----
+### 2. Run the Packaged Dashboard Locally (No CSVs Required)
 
-## Input File Placement
+**Windows (PowerShell):**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+cd frontend; npm ci; npm run build; cd ..
+$env:APP_ENV="production"
+$env:SIGNALSHIFT_DB_PATH="$PWD\deployment\dashboard.db"
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 10000
+```
 
-Place the unmodified CSV datasets inside the `data/` directory (ignored by Git):
+**macOS / Linux:**
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+(cd frontend && npm ci && npm run build)
+APP_ENV=production SIGNALSHIFT_DB_PATH="$(pwd)/deployment/dashboard.db" \
+  .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 10000
+```
 
-- `data/kpi_5min.csv`
+Open `http://127.0.0.1:10000`.
+
+### 3. Input Dataset Placement (For Full Local Pipeline)
+Raw CSV datasets are excluded from Git via `.gitignore`. To run the streaming pipeline locally, place the unmodified files in `data/`:
+
 - `data/cells.csv`
 - `data/maintenance.csv`
+- `data/kpi_5min.csv`
+- `data/kpi_late.csv`
 
-Do **not** commit CSV datasets or generated `.db` files to Git.
+### 4. Run the Pipeline, Late Correction, Tests, and Benchmarks
 
----
+**Windows (PowerShell):**
+```powershell
+# Baseline streaming pipeline (4 workers -> output/signalshift.db)
+.\.venv\Scripts\python.exe -m backend.pipeline --workers 4
 
-## Installation Instructions
+# Apply incremental change request (late rows + 3-interval outage rule)
+.\.venv\Scripts\python.exe -m backend.apply_change --late-file data/kpi_late.csv --min-down-intervals 3
 
-### 1. Python Backend Environment
+# Run automated test suite
+.\.venv\Scripts\python.exe -m pytest -v
 
-```bash
-python -m venv .venv
+# Run 1-vs-4 worker benchmark (use --db to isolate from production output)
+.\.venv\Scripts\python.exe -m backend.pipeline --benchmark --db "$env:TEMP\signalshift_bench.db"
 ```
 
-Activate the virtual environment:
-
-- **Windows (PowerShell)**:
-  ```powershell
-  .\.venv\Scripts\Activate.ps1
-  ```
-- **macOS / Linux**:
-  ```bash
-  source .venv/bin/activate
-  ```
-
-Install backend dependencies:
-
+**macOS / Linux:**
 ```bash
-pip install -r requirements.txt
-```
-
-### 2. Frontend Dependencies
-
-```bash
-cd frontend
-npm install
-cd ..
+.venv/bin/python -m backend.pipeline --workers 4
+.venv/bin/python -m backend.apply_change --late-file data/kpi_late.csv --min-down-intervals 3
+.venv/bin/pytest -v
+.venv/bin/python -m backend.pipeline --benchmark --db /tmp/signalshift_bench.db
 ```
 
 ---
 
-## Pipeline Execution Commands
+## System Architecture
 
-Run the streaming pipeline with 1 or 4 worker processes (writes `output/signalshift.db`):
-
-```bash
-python -m backend.pipeline --workers 1
-python -m backend.pipeline --workers 4
+```mermaid
+flowchart LR
+    CSV["data/kpi_5min.csv (Streamed row-by-row)"] --> Reader["csv.reader + Site Partitioner"]
+    Reader -->|"Bounded Queue (by site_id)"| W["Multiprocessing Workers (1 or 4)"]
+    W -->|"Upsert highest ingest_seq"| Stage["Per-Worker SQLite Staging"]
+    Stage -->|"ORDER BY cell_id, ts_epoch"| Analytics["Traffic, PRB, Outages, Sleeping Cells"]
+    Analytics --> DB["output/signalshift.db (clean_readings + derived)"]
+    Late["data/kpi_late.csv"] -->|"Incremental backfill"| DB
+    DB -->|"Snapshot (deployment/dashboard.db)"| API["FastAPI + Uvicorn"]
+    API -->|"/api/* + compiled SPA"| UI["React + TypeScript + Canvas Console"]
 ```
 
-Run the 1-worker vs 4-worker parity & throughput benchmark:
-
-```bash
-python -m backend.pipeline --benchmark
-```
-
-### Measured Benchmark Results
-
-Benchmark scope: end-to-end streaming CSV ingestion, deduplication, chronological per-cell analytics, site incident merging, sleeping-cell detection, and SQLite staging (excludes frontend rendering), measured with `time.perf_counter()` on `data/kpi_5min.csv` (278,487 rows):
-
-| Workers | Input Rows | Duration (s) | Throughput (rows/s) | Results Match |
-| ---: | ---: | ---: | ---: | :---: |
-| 1 | 278,487 | 4.2953 | 64,835.29 | — |
-| 4 | 278,487 | 2.1070 | 132,172.28 | `true` |
+### Technology Choices & Reliability
+- **Streaming & Bounded Memory**: `kpi_5min.csv` is streamed row-by-row with Python's `csv.reader` and dispatched in 500-row batches over bounded `multiprocessing.Queue`s (`maxsize=32`). The raw feed is never loaded into a DataFrame, list, or global dictionary.
+- **Deterministic Site Partitioning**: All 3 cells of each `site_id` are assigned to the same `spawn` worker process (`site_idx % workers`), ensuring identical analytical outputs regardless of worker count.
+- **Disk-Backed Deduplication**: Each worker deduplicates `(cell_id, ts_epoch)` in its own temporary SQLite partition (`ON CONFLICT DO UPDATE ... WHERE excluded.ingest_seq > staging.ingest_seq`), preserving late arrivals while bounding RAM.
+- **Worker Failure Propagation**: Worker exceptions and unexpected exits are detected via bounded queue polling and process exit checks, terminating cleanly rather than returning partial results.
 
 ---
 
-## Backend & Frontend Startup Commands
+## Challenge Results
 
-### Start Backend API (port 8000)
+| ID | Metric | Dataset Scope | Value |
+| :--- | :--- | :--- | :--- |
+| **A1** | Clean readings after deduplication | Original baseline | `273039` |
+| **A2** | Total downlink traffic | Original baseline | `74466.55 GB` |
+| **A3** | Unplanned site incidents (`min_down=2`) | Original baseline | `22` |
+| **A4** | Mean normalized PRB utilization | Original baseline | `42.06%` |
+| **A5** | Sleeping-cell suspects (sorted) | Original baseline | `MH1745-2,MH6468-3,MH6605-1,MH6976-3,MH8393-1,MH9384-2` |
+| **A6** | Revised total downlink traffic | Post-change request | `74467.67 GB` |
+| **A7** | Revised unplanned site incidents (`min_down=3`) | Post-change request | `19` |
 
-```bash
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
-
-*(If `output/signalshift.db` is missing on startup and the CSV files exist in `data/`, the backend automatically runs the pipeline once before serving requests.)*
-
-### Start Frontend Console (port 5173)
-
-```bash
-cd frontend
-npm run dev -- --host 127.0.0.1 --port 5173
-```
-
-Open `http://127.0.0.1:5173` in a browser. Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
-
-### Build Frontend for Production
-
-```bash
-cd frontend
-npm run build
-```
+Original baseline answers (`A1–A5`) are stored immutably alongside revised results (`A6–A7`). Sleeping cells (`A5`) are algorithmically identified suspects based on historical traffic baselines rather than externally confirmed field faults.
 
 ---
 
-## Data Dictionary Discrepancy (PRB Utilization)
+## Data Dictionary Discrepancy
 
-- **Claimed in Data Dictionary**: `ALPHA` and `CHARLIE` report PRB percentages (0–100), while `BRAVO` reports a 0–1 ratio.
-- **Observed in `data/kpi_5min.csv` (post-deduplication)**:
-  - `ALPHA`: raw min `0.0`, raw max **`99.50`** (117,043 valid, 592 empty)
-  - `BRAVO`: raw min `0.0`, raw max **`99.50`** (108,852 valid, 548 empty)
-  - `CHARLIE`: raw min `0.0`, raw max **`0.995`** (45,795 valid, 209 empty)
-- **Applied Normalization**:
-  - `ALPHA`: retain raw value (`× 1.0`)
-  - `BRAVO`: retain raw value (`× 1.0`)
-  - `CHARLIE`: multiply by `100.0` (`× 100.0`)
-- Empty PRB readings (`1,349` post-dedup) are excluded from both numerator and denominator, while valid `0.0` readings are included. Global arithmetic mean normalized PRB is **`42.06%`**.
+The supplied data dictionary claimed that `ALPHA` and `CHARLIE` report PRB percentages (`0–100`) while `BRAVO` reports a `0–1` ratio. Independent inspection of `data/kpi_5min.csv` (post-deduplication) proved otherwise:
 
----
+| Vendor | Claimed Unit | Observed Raw Min | Observed Raw Max | Applied Factor | Valid Readings | Empty PRB |
+| :--- | :--- | ---: | ---: | :---: | ---: | ---: |
+| `ALPHA` | Percentage (0–100) | `0.0` | `99.50` | `× 1.0` | `117,043` | `592` |
+| `BRAVO` | Ratio (0–1) | `0.0` | `99.50` | `× 1.0` | `108,852` | `548` |
+| `CHARLIE` | Percentage (0–100) | `0.0` | `0.9950` | `× 100.0` | `45,795` | `209` |
 
-## Analytical Methodologies
-
-### Traffic Calculation (R3)
-- After deduplicating `(cell_id, ts)` by highest `ingest_seq` and sorting chronologically per cell:
-  - First reading: `volume = 0`
-  - `current >= previous`: `volume = current - previous`
-  - `current < previous`: `volume = current` (counter reset; 83 resets observed)
-- Missing intervals preserve the previous valid counter without treating missing intervals as zero. All internal math uses arbitrary-precision integer bytes (`1 GB = 1,000,000,000 bytes`), rounding only final displayed values to 2 decimal places (`74,466.55 GB` / `74,466,545,938,811 bytes`).
-
-### Incident Merging & Maintenance Classification (R4–R6)
-- Down interval: `avail_sec == 0` (excluding intervals at/after `decommissioned_at`).
-- Isolated single down intervals (`12` total) are discarded from outages and rendered in purple on the Cell Health Map.
-- Consecutive down runs of `>= 2` intervals (`52` qualifying cell outage periods) form half-open `[start, end)` intervals where `end = last_down_ts + 300s`.
-- Qualifying periods are grouped by `site_id` and merged when strictly overlapping (`next_start < cur_end`), supporting transitive overlaps while never merging adjacent touching endpoints or distinct sites (`28` merged site incidents).
-- Maintenance windows from `data/maintenance.csv` are converted from IST (`UTC+05:30`) to UTC. An incident is classified `planned` (`6`) only if a single window for that site fully contains `[incident_start, incident_end)`; partial overlaps or uncovered intervals are `unplanned` (`22`).
-
-### Sleeping-Cell Detection
-- Compares Day-2 active slots against the exact time-matched Day-1 slots (`-24h`) for the same cell.
-- Candidate Day-2 silent intervals require: `avail_sec == 300`, `volume == 0`, `rrc_conn == 0`, a valid preceding counter, no active maintenance window, and non-decommissioned status.
-- Runs require `>= 6` consecutive intervals (30 minutes) with no missing-data gaps, matched Day-1 traffic `>= 100,000,000 bytes`, and `>= 80%` positive-traffic Day-1 slots.
-- Multiple qualifying runs per cell are aggregated into one suspect record while preserving run-level evidence (`MH1745-2`, `MH6468-3`, `MH6605-1`, `MH6976-3`, `MH8393-1`, `MH9384-2`).
+- Only `CHARLIE` is multiplied by `100.0`.
+- Empty PRB strings (`1,349` post-deduplication) are excluded from both numerator and denominator; valid `0.0` readings are included.
 
 ---
 
-## API Output Contract
+## Processing Rules (R1–R7)
 
-Every JSON response returned by the FastAPI backend—including success payloads, empty query results, `404` responses, `422` validation errors, and `500` application errors—returns a JSON object containing the top-level property:
+- **R1 (Duplicates)**: Keyed by `(cell_id, ts)`. Retains only the row with the highest `ingest_seq` before any metric calculation (`278,487` raw → `273,039` clean, `5,448` duplicates removed).
+- **R2 (Late Arrivals)**: Readings arriving up to and including the 2-hour (`7,200 s`) boundary are preserved via disk-backed chronological ordering (`ORDER BY ts_epoch ASC`).
+- **R3 (Traffic & Resets)**: Per cell, first reading yields `0` bytes; `current >= previous` yields `current - previous`; `current < previous` counts a counter reset (`83` baseline resets) and yields `current`. Previous valid counters are preserved across missing intervals. Internal math uses integer bytes (`1 GB = 1,000,000,000 bytes`).
+- **R4 (Down Cell)**: `avail_sec == 0` is down; `1–299` is partial; `300` is fully available. Missing readings are never treated as outages.
+- **R5 (Incident Merging)**: Consecutive down runs of `>= min_down_intervals` (`2` baseline, `3` revised) form half-open `[start, end)` outages (`end = last_down_ts + 300s`). Overlapping runs on the same `site_id` merge (`next_start < cur_end`), supporting transitive overlaps while keeping adjacent touching endpoints (`next_start == cur_end`) separate.
+- **R6 (Planned Maintenance)**: `maintenance.csv` IST (`UTC+05:30`) windows are converted to UTC. An incident is `planned` only if a single window for that site satisfies `incident_start >= maint_start AND incident_end <= maint_end`; partial overlaps are `unplanned`.
+- **R7 & Decommissioning**: Arithmetic mean PRB across all valid normalized readings (`42.06%`). The `4` decommissioned cells stop expecting readings at `decommissioned_at` (`1,481` retired intervals excluded from missing, outage, and sleeping classifications).
 
+---
+
+## Sleeping-Cell Detection
+
+Compares Day-2 active slots against the exact time-matched Day-1 slots (`-24h`) for the same cell (`backend/sleeping.py`):
+
+- **Per-slot criteria**: `avail_sec == 300`, computed downlink `volume == 0`, `rrc_conn == 0`, valid preceding counter, outside maintenance windows, and not decommissioned.
+- **Run & baseline criteria**: `>= 6` consecutive intervals (`30 min`) with zero missing-data gaps inside the run, matched Day-1 traffic `>= 100,000,000 bytes` (`100 MB`), and `>= 80%` of matched Day-1 slots carrying positive traffic.
+- **Sensitivity check**: Evaluated across all 9 combinations of `{20, 30, 45 min}` × `{50, 100, 250 MB}` via `scripts/verify_results.py`; every combination returned the exact same `6` suspects (`MH1745-2`, `MH6468-3`, `MH6605-1`, `MH6976-3`, `MH8393-1`, `MH9384-2`).
+- **Limitation**: With only 48 hours of data, Day 2 is compared against a single historical day (Day 1).
+
+---
+
+## Official Change Request
+
+The change request introduces `data/kpi_late.csv` (collector backlog arriving >2 hours late) and raises `min_down_intervals` from `2` to `3` globally:
+
+- **Persistent State**: The baseline pipeline persists deduplicated rows in `clean_readings` and down runs in `cell_down_runs` (`output/signalshift.db`). Once initialized, `backend/apply_change.py` never re-reads `data/kpi_5min.csv` (verified by deleting `kpi_5min.csv` in `tests/test_change_request.py`).
+- **Backfill Stats**: `91` late rows received → `66` new gap fills inserted, `25` existing readings replaced (`new_ingest_seq > existing_ingest_seq`), `0` ignored, affecting `31` cells across `12` sites.
+- **Traffic & Global Incident Update**: Only the `31` affected cells are recomputed chronologically (`revised = original - old_affected + new_affected`), while `min_down_intervals=3` is re-evaluated across all `480` cells via `cell_down_runs` before site-level merging.
+- **Idempotency & Replay Parity**: Re-running the same late file yields `0` inserts, `0` replacements, `91` ignored, and identical totals; verified against a full combined CSV replay.
+
+| Metric | Original (`min_down=2`) | Revised (`min_down=3` + late) | Delta |
+| :--- | ---: | ---: | ---: |
+| Clean readings | `273,039` | `273,105` | `+66` |
+| Missing readings | `1,960` | `1,894` | `-66` |
+| Total traffic (GB) | `74,466.55` | `74,467.67` | `+1.1249` |
+| Minimum down intervals | `2` | `3` | `+1` |
+| Merged incidents | `28` | `25` | `-3` |
+| Planned incidents | `6` | `6` | `0` |
+| Unplanned incidents | `22` | `19` | `-3` |
+
+---
+
+## Performance Benchmarks
+
+Measured with `time.perf_counter()` on `data/kpi_5min.csv` (`278,487` rows) in an isolated temporary database (`--db %TEMP%\signalshift_bench_tmp.db`). Scope includes streaming CSV ingestion, site partitioning, SQLite deduplication, chronological analytics, incident merging, sleeping-cell detection, and SQLite staging (excludes frontend rendering).
+
+- **Environment**: Windows 11 Home (Build 26300), 16 CPU cores, 15,987 MB RAM, Python 3.11.9.
+
+| Workers | Input Rows | Duration (s) | Throughput (rows/s) | Speedup | Results Match |
+| ---: | ---: | ---: | ---: | :---: | :---: |
+| `1` | `278,487` | `4.9380` | `56,396.72` | `1.00×` | — |
+| `4` | `278,487` | `2.2684` | `122,768.03` | `2.18×` | `true` |
+
+---
+
+## Dashboard Features
+
+- **Network Overview**: 6 KPI cards, dynamic **Shift Handover Summary** with one-click clipboard copy, 48-hour traffic area chart, incident classification breakdown, longest unplanned incidents, and sleeping-cell summary.
+- **Incident Explorer**: Search by site/cell/ticket, filter by classification/vendor/cluster, sort by start time or duration, inspect cell-level evidence & maintenance reasoning, **View on Heatmap**, and **Export CSV** (UTF-8 BOM + spreadsheet formula-injection protection).
+- **Cell Health Map**: Virtualized HTML5 `<canvas>` rendering all `480 × 576` (`276,480`) intervals with 8 semantic state colours, hover tooltips, `Full 48h` / `Day 1` / `Day 2` / focused window controls, reset button, and click-to-inspect cell drilldown.
+- **Sleeping Cells**: Suspect list, Day-1 vs. Day-2 comparison charts (with explicit null gaps), run-level inspection, **View on Heatmap**, and **Export CSV**.
+- **Pipeline Diagnostics**: Measured vs. configured metrics, `A1–A7` answers, vendor PRB normalization audit, maintenance schedule, and **Change Request Comparison**.
+- **Global UTC / IST Toggle**: Synchronizes all timestamps, charts, exports, and heatmap axes across UTC and IST (`+05:30`).
+
+---
+
+## Testing and Validation
+
+- **Automated Regression Suite**: `28 passed, 0 failed` (`pytest -v` in `2.38s`), covering R1–R7, worker crash propagation, multi-worker parity, sleeping cells, incremental backfill, idempotency, full-replay parity, and API contract enforcement.
+- **Independent Verification (`scripts/verify_results.py`)**: Streams raw CSVs into an isolated SQLite database using SQL window functions (`ROW_NUMBER()`, `LAG()`, gaps-and-islands) without importing production analytics modules, confirming 100% match across all 13 metrics.
+- **JSON Output Contract**: Every API response—including `404`, `405`, `422`, `500` (path-safe), `503`, and disabled docs routes—returns a JSON object with top-level `"handover_ref": "NOC-3160"` (no raw top-level arrays):
+
+```bash
+curl -s https://signalshift-noc.onrender.com/api/answers
+```
 ```json
 {
   "handover_ref": "NOC-3160",
-  "data": { ... }
+  "data": {
+    "answers": {
+      "A1": 273039,
+      "A2": 74466.55,
+      "A3": 22,
+      "A4": 42.06,
+      "A5": "MH1745-2,MH6468-3,MH6605-1,MH6976-3,MH8393-1,MH9384-2",
+      "A6": 74467.67,
+      "A7": 19,
+      "change_request_status": "applied"
+    }
+  }
 }
 ```
 
-- Top-level JSON arrays are never returned.
-- Default FastAPI OpenAPI/Swagger JSON endpoints (`/openapi.json`, `/docs`, `/redoc`) are disabled so no JSON route can omit `handover_ref`.
-
-### Endpoints
-- `GET /api/health`
-- `GET /api/summary`
-- `GET /api/answers`
-- `GET /api/traffic`
-- `GET /api/incidents` (supports `classification`, `vendor`, `cluster`, `site_id`, `search`, `start`, `end`, `sort_by`, `order`)
-- `GET /api/incidents/{incident_id}`
-- `GET /api/heatmap` (supports `search`, `site`, `vendor`, `cluster`)
-- `GET /api/sleeping-cells` (supports `vendor`, `cluster`, `search`)
-- `GET /api/cells/{cell_id}`
-- `GET /api/pipeline/stats`
-- `GET /api/change-request`
+Key endpoints: `/api/health`, `/api/summary`, `/api/answers`, `/api/traffic`, `/api/incidents`, `/api/incidents/{incident_id}`, `/api/heatmap`, `/api/sleeping-cells`, `/api/cells/{cell_id}`, `/api/pipeline/stats`, `/api/change-request`.
 
 ---
 
-## Official Change Request (Incremental Backfill & 3-Interval Incident Rule)
+## Deployment
 
-### Why Persistent Deduplicated State Is Required
-- The baseline pipeline persists all deduplicated winning rows in `clean_readings` (`PRIMARY KEY (cell_id, ts_epoch)`) and per-cell down runs in `cell_down_runs` inside `output/signalshift.db`, alongside immutable `baseline_summary` and `baseline_answers` (`A1–A5`) snapshots.
-- **One-Time Migration Note**: Databases generated prior to this change lacked `clean_readings` and `cell_down_runs`; running `python -m backend.pipeline --workers 4` once initializes the persistent baseline state. After that, incremental corrections never re-read `data/kpi_5min.csv`.
-
-### Incremental Processing Rules
-- **Beyond-Watermark Backfill**: `data/kpi_late.csv` (`91` rows across `31` cells and `12` sites) is streamed row-by-row inside a SQLite transaction without applying the 2-hour arrival watermark limit.
-- **Highest `ingest_seq` Replacement (R1)**: Each `(cell_id, ts_epoch)` is inserted if missing (`66` new readings) or replaced only when `new_ingest_seq > existing_ingest_seq` (`25` replacements); lower or equal `ingest_seq` values are ignored.
-- **Traffic Contribution Recalculation**: Only the `31` affected cells are recomputed chronologically from `clean_readings` (preserving counter resets and missing intervals). Network totals update via `revised_total_bytes = original_total_bytes - sum(old_affected) + sum(new_affected)`, yielding **`74,467.67 GB`** (`74,467,670,849,361 bytes`, `+1,124,910,550 bytes`).
-- **Three-Interval Incident Rule**: `min_down_intervals=3` is applied across all `480` cells' down runs (`cell_down_runs` for unaffected cells + recomputed runs for affected cells) *before* site-level interval merging and IST-to-UTC maintenance classification, yielding **`25` merged incidents** (`6` planned, **`19` unplanned**).
-- **Idempotency**: Re-running the same late file finds `new_ingest_seq <= existing_ingest_seq` for all rows (`0` inserted, `0` replaced, `91` ignored) and preserves identical revised totals.
-
-### Executing & Reproducing Original vs Revised Results
-
-```bash
-# 1. Reproduce baseline (A1-A5)
-python -m backend.pipeline --workers 4
-
-# 2. Apply incremental change request (A6-A7) without re-reading kpi_5min.csv
-python -m backend.apply_change --late-file data/kpi_late.csv --min-down-intervals 3
-# (Equivalent: python -m backend.pipeline --apply-late data/kpi_late.csv --min-down-intervals 3)
-```
+- **Single-Service Architecture**: `Dockerfile` builds `frontend/dist` in `node:22-alpine` (`npm ci && npm run build`) and runs FastAPI + Uvicorn in `python:3.12-slim` on `0.0.0.0:${PORT:-10000}`, serving `/api/*` and the React SPA from one origin (`render.yaml`).
+- **Sanitized Snapshot (`deployment/dashboard.db`)**: Generated via `python scripts/create_deployment_snapshot.py` (`737,280` bytes), containing only allowlisted derived tables (`summary_kv`, `cells`, `traffic_series`, `incidents`, `sleeping_cells`) and excluding `clean_readings`, `cell_down_runs`, CSVs, and local paths.
+- **Read-Only Hosted Mode**: With `APP_ENV=production` and `SIGNALSHIFT_DB_PATH=/app/deployment/dashboard.db`, FastAPI opens SQLite in `?mode=ro` URI mode, disables startup CSV processing, and returns `503` on `/api/health` if the snapshot is unavailable.
+- **Local Docker Run**:
+  ```bash
+  docker build -t signalshift .
+  docker run --rm -p 10000:10000 -e PORT=10000 signalshift
+  ```
 
 ---
 
-## Deployment (Single-Service Render & Docker)
+## What Was Cut and Limitations
 
-### Architecture
-- SignalShift deploys as a single Render Docker web service (`render.yaml`) using a multi-stage `Dockerfile`:
-  - **Stage 1 (`node:22-alpine`)**: Runs `npm ci` and `npm run build` in `frontend/` to produce `frontend/dist`.
-  - **Stage 2 (`python:3.12-slim`)**: Installs `requirements.txt`, copies `backend/`, `deployment/dashboard.db`, and `frontend/dist`, and serves both `/api/*` and the compiled React SPA through FastAPI + Uvicorn on `0.0.0.0:${PORT:-10000}`.
-
-### Hosted Read-Only Demo vs Local Pipeline Processing
-- **Local Development**: Reads raw CSVs (`data/kpi_5min.csv`, `data/kpi_late.csv`, `data/cells.csv`, `data/maintenance.csv`), executes the multiprocessing streaming pipeline and incremental updates, and writes full working state (including `clean_readings`) to `output/signalshift.db`.
-- **Hosted Production (`APP_ENV=production`)**: Runs without raw CSVs or pipeline execution on startup, opening the compact, sanitized, read-only snapshot (`SIGNALSHIFT_DB_PATH=/app/deployment/dashboard.db`) via SQLite `?mode=ro` URI mode.
-
-### Regenerating the Sanitized Deployment Snapshot
-After running the baseline pipeline and change request locally, regenerate `deployment/dashboard.db` (strips `clean_readings`, `cell_down_runs`, raw CSVs, and local paths, then `VACUUM`s):
-
-```bash
-python scripts/create_deployment_snapshot.py
-```
-
-### Local Docker Build & Run
-
-```bash
-docker build -t signalshift .
-docker run --rm -p 10000:10000 -e PORT=10000 signalshift
-```
-
-### Production Environment Variables
-- `APP_ENV=production` (enables read-only SQLite mode, disables startup CSV processing, restricts CORS, and enforces strict `/api/health` 503 if the snapshot is unavailable)
-- `SIGNALSHIFT_DB_PATH=/app/deployment/dashboard.db`
-- `PORT` (injected dynamically by Render, defaults to `10000`)
-
----
-
-## Testing & Independent Verification Instructions
-
-Run the automated Pytest suite (unit tests for R1–R7, sleeping cells, worker failure propagation, multi-worker parity, and API `handover_ref` contract):
-
-```bash
-pytest -v
-```
-
-Run the independent SQLite window-function verification and sleeping-cell sensitivity audit (streams the raw CSVs into an isolated SQLite database without reusing production analytics code, exiting non-zero on any mismatch):
-
-```bash
-python scripts/verify_results.py
-```
-
-- Cross-checks all 13 production metrics (`raw_readings`, `clean_readings`, `duplicates_removed`, `unexpected_missing_readings`, `counter_resets`, `total_traffic_bytes`, `total_traffic_gb`, `mean_prb_pct`, `qualifying_cell_outages`, `merged_incidents`, `planned_incidents`, `unplanned_incidents`, `sleeping_cell_ids`).
-- Evaluates sleeping-cell sensitivity across `50 / 100 / 250 MB` Day-1 thresholds and `20 / 30 / 45 min` silent durations, confirming the exact 6 suspects (`MH1745-2`, `MH6468-3`, `MH6605-1`, `MH6976-3`, `MH8393-1`, `MH9384-2`) across all 9 combinations.
-
----
-
-## Assumptions, Limitations & Deliberately Excluded Features
-
-- **Assumptions**: All 480 cells share a uniform 5-minute UTC reporting grid spanning 48 hours (`576` intervals); counter restarts never exceed the counter's value before reset within a single missing-interval span.
-- **Limitations**: Live headless browser automation was not executed because neither Chrome remote debugging nor Playwright Chromium is installed in this environment; all API endpoints, Vite proxy routes, and the production TypeScript/Vite build were verified directly.
-- **Deliberately Excluded**: User authentication/login screens, Kafka/Redis/external databases, ML-based anomaly models (per transparent baseline requirement), and automated data mutation/re-ingestion UI triggers.
+- **48-Hour Observation & 1-Day Baseline**: Sleeping-cell detection compares Day 2 against a single historical day (Day 1) rather than a multi-week seasonal baseline.
+- **Rule-Based Detection & No Root-Cause Diagnosis**: Sleeping-cell detection uses transparent threshold rules (`avail_sec=300`, `volume=0`, `rrc_conn=0`, `>=30 min`, `>=100 MB` & `>=80%` Day-1 activity) without ML models or physical hardware/transport root-cause inference.
+- **Read-Only Hosted Snapshot**: The Render deployment serves precomputed derived analytics without a continuous external telecom ingestion stream or public CSV upload endpoint.
+- **Free-Tier Cold Starts**: Hosted Render instances spin down after inactivity and require 50+ seconds to wake on the first request.
+- **Limited Automated Browser Testing**: Interactive UI flows were verified via TypeScript/Vite builds, live HTTP/proxy checks, and manual inspection rather than a headless Playwright/Chrome DevTools test suite.
