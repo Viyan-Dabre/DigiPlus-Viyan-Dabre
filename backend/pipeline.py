@@ -525,7 +525,7 @@ def run_pipeline(
                 "ts_ist": format_ist_timestamp(ep),
                 "bytes": traffic_buckets[idx],
                 "gb": round(traffic_buckets[idx] / BYTES_PER_GB, 4),
-                "prb_sum": prb_sum_buckets[idx],
+                "prb_sum": round(prb_sum_buckets[idx], 6),
                 "prb_count": prb_cnt_buckets[idx],
                 "mean_prb": slot_prb,
                 "active_cells": active_buckets[idx],
