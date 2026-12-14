@@ -73,7 +73,7 @@ export const App: React.FC = () => {
       observationRange={observationRange}
     >
       {loading ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+        <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-10 text-center text-sm text-[var(--brand-text-secondary)]">
           Loading SignalShift NOC telemetry...
         </div>
       ) : error || !summaryData ? (

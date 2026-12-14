@@ -110,7 +110,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           value={`${summary.mean_prb_pct.toFixed(2)}%`}
           subtitle="Normalized across 3 vendors"
           icon={Gauge}
-          tone="default"
+          tone="lavender"
         />
         <MetricCard
           title="Data Completeness"
@@ -123,13 +123,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       {/* Main 48h Traffic Chart + Incident Breakdown */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <section className="xl:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <section className="xl:col-span-2 bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-[var(--brand-text)]">
                 48-Hour Network Downlink Traffic (5-Minute Intervals)
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--brand-text-secondary)]">
                 {formatTimestamp(
                   summary.observation_start_utc,
                   summary.observation_start_ist,
@@ -143,7 +143,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 )}
               </p>
             </div>
-            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)]">
               {summary.total_slots} intervals ({timezone})
             </span>
           </div>
@@ -153,18 +153,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <AreaChart data={chartData}>
                 <defs>
                   <linearGradient id="trafficFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                    <stop offset="5%" stopColor="#4F73D9" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#9275D9" stopOpacity={0.04} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7F0" />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  tick={{ fontSize: 11, fill: "#64748B" }}
                   minTickGap={40}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  tick={{ fontSize: 11, fill: "#64748B" }}
                   tickFormatter={(v) => `${v} GB`}
                   width={60}
                 />
@@ -175,8 +175,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       fullTs: string;
                     };
                     return (
-                      <div className="bg-slate-900 text-white text-xs rounded-lg p-3 shadow-lg border border-slate-700 space-y-1">
-                        <div className="font-semibold text-slate-100">
+                      <div className="bg-[var(--brand-sidebar)] text-white text-xs rounded-lg p-3 shadow-lg border border-[#2B3359] space-y-1">
+                        <div className="font-semibold text-white">
                           {p.fullTs}
                         </div>
                         <div>Traffic: {p.gb.toFixed(2)} GB</div>
@@ -194,7 +194,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <Area
                   type="monotone"
                   dataKey="gb"
-                  stroke="#2563eb"
+                  stroke="#4F73D9"
                   strokeWidth={2}
                   fill="url(#trafficFill)"
                 />
@@ -204,20 +204,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </section>
 
         {/* Incident Breakdown & Network Health Summary */}
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between gap-4">
+        <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs flex flex-col justify-between gap-4">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-[var(--brand-text)]">
               Incident Classification Breakdown
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-[var(--brand-text-secondary)] mt-0.5">
               {summary.total_incidents} merged site-level incidents
             </p>
             <div className="h-44 w-full mt-3">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={incidentBreakdown} layout="vertical" margin={{ left: 12, right: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} allowDecimals={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fontSize: 12, fill: "#334155" }} width={80} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7F0" horizontal={false} />
+                  <XAxis type="number" tick={{ fontSize: 11, fill: "#64748B" }} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 12, fill: "#172033" }} width={80} />
                   <Tooltip
                     formatter={(value) => [`${value} incidents`, "Count"]}
                   />
@@ -231,38 +231,38 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-4 space-y-2 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-slate-800">
-              <Database className="h-4 w-4 text-blue-600" />
+          <div className="border-t border-[var(--brand-border)] pt-4 space-y-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-[var(--brand-text)]">
+              <Database className="h-4 w-4 text-[var(--brand-primary-dark)]" />
               <span>Network Inventory & Completeness</span>
             </div>
-            <div className="grid grid-cols-2 gap-y-1.5 text-slate-600">
+            <div className="grid grid-cols-2 gap-y-1.5 text-[var(--brand-text-secondary)]">
               <span>Active / Total Cells</span>
-              <span className="text-right font-medium text-slate-900">
+              <span className="text-right font-medium text-[var(--brand-text)]">
                 {summary.total_cells - summary.decommissioned_cells} / {summary.total_cells}
               </span>
               <span>Total Sites</span>
-              <span className="text-right font-medium text-slate-900">
+              <span className="text-right font-medium text-[var(--brand-text)]">
                 {summary.total_sites}
               </span>
               <span>Decommissioned Cells</span>
-              <span className="text-right font-medium text-slate-900">
+              <span className="text-right font-medium text-[var(--brand-text)]">
                 {summary.decommissioned_cells} ({formatNumber(summary.expected_retired_intervals)} retired slots)
               </span>
               <span>Expected Active Readings</span>
-              <span className="text-right font-medium text-slate-900">
+              <span className="text-right font-medium text-[var(--brand-text)]">
                 {formatNumber(summary.expected_active_readings)}
               </span>
               <span>Actual Active Readings</span>
-              <span className="text-right font-medium text-slate-900">
+              <span className="text-right font-medium text-[var(--brand-text)]">
                 {formatNumber(summary.actual_active_readings)}
               </span>
             </div>
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+            <div className="pt-2 border-t border-[var(--brand-border)] flex flex-wrap gap-2">
               {vendor_breakdown.map((vb) => (
                 <span
                   key={vb.vendor}
-                  className="px-2 py-1 rounded bg-slate-100 text-slate-700 font-medium"
+                  className="px-2 py-1 rounded bg-[var(--brand-lavender)] text-[var(--brand-secondary-dark)] font-medium"
                 >
                   {vb.vendor}: {vb.cell_count} cells · {formatNumber(vb.total_gb)} GB
                 </span>
@@ -274,18 +274,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       {/* Bottom Tables: Longest Unplanned Incidents & Sleeping-Cell Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <CalendarClock className="h-4 w-4 text-red-600" />
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-[var(--brand-text)]">
                 Longest Unplanned Incidents
               </h3>
             </div>
             <button
               type="button"
               onClick={() => onNavigate("incidents")}
-              className="text-xs font-medium text-blue-700 hover:underline"
+              className="text-xs font-medium text-[var(--brand-primary-dark)] hover:underline"
             >
               View all incidents
             </button>
@@ -293,7 +293,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="overflow-x-auto" role="region" aria-label="Longest unplanned incidents" tabIndex={0}>
             <table className="w-full text-xs text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
+                <tr className="border-b border-[var(--brand-border)] text-[var(--brand-text-secondary)]">
                   <th className="py-2 pr-3 font-semibold">Incident</th>
                   <th className="py-2 pr-3 font-semibold">Site</th>
                   <th className="py-2 pr-3 font-semibold">Vendor</th>
@@ -328,18 +328,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </section>
 
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Moon className="h-4 w-4 text-amber-600" />
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-[var(--brand-text)]">
                 Sleeping-Cell Suspects Summary
               </h3>
             </div>
             <button
               type="button"
               onClick={() => onNavigate("sleeping")}
-              className="text-xs font-medium text-blue-700 hover:underline"
+              className="text-xs font-medium text-[var(--brand-primary-dark)] hover:underline"
             >
               Inspect evidence
             </button>
@@ -347,7 +347,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="overflow-x-auto" role="region" aria-label="Sleeping-cell suspects summary" tabIndex={0}>
             <table className="w-full text-xs text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
+                <tr className="border-b border-[var(--brand-border)] text-[var(--brand-text-secondary)]">
                   <th className="py-2 pr-3 font-semibold">Cell ID</th>
                   <th className="py-2 pr-3 font-semibold">Vendor</th>
                   <th className="py-2 pr-3 font-semibold">Window ({timezone})</th>

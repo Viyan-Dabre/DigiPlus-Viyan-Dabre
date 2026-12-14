@@ -133,7 +133,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
     if (!ctx) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = "#F8F9FD";
     ctx.fillRect(0, 0, cssWidth, cssHeight);
 
     const slotWidth = cssWidth / totalSlots;
@@ -202,16 +202,16 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Filters & Legend */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+      <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[200px]">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-[var(--brand-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={cellSearch}
               onChange={(e) => setCellSearch(e.target.value)}
               placeholder="Search cell ID (e.g. MH8811-1)..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full pl-9 pr-3 py-2 text-sm border border-[var(--brand-border)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
             />
           </div>
 
@@ -220,14 +220,14 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
             value={siteSearch}
             onChange={(e) => setSiteSearch(e.target.value)}
             placeholder="Filter site ID (e.g. MH8811)..."
-            className="w-48 px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-48 px-3 py-2 text-sm border border-[var(--brand-border)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
           />
 
           <select
             aria-label="Filter by vendor"
             value={vendor}
             onChange={(e) => setVendor(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700"
+            className="px-3 py-2 text-xs font-medium border border-[var(--brand-border)] rounded-lg bg-white text-[var(--brand-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
           >
             <option value="ALL">All Vendors</option>
             {vendors.map((v) => (
@@ -241,7 +241,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
             aria-label="Filter by cluster"
             value={cluster}
             onChange={(e) => setCluster(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700"
+            className="px-3 py-2 text-xs font-medium border border-[var(--brand-border)] rounded-lg bg-white text-[var(--brand-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
           >
             <option value="ALL">All Clusters</option>
             {clusters.map((c) => (
@@ -279,10 +279,10 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
       )}
 
       {/* Heatmap Matrix */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] shadow-xs overflow-hidden">
         {/* Time X-Axis Header */}
-        <div className="flex border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-600">
-          <div className="w-44 shrink-0 px-3 py-2 border-r border-slate-200 font-semibold text-slate-700">
+        <div className="flex border-b border-[var(--brand-border)] bg-[var(--brand-bg)] text-[11px] font-medium text-[var(--brand-text-secondary)]">
+          <div className="w-44 shrink-0 px-3 py-2 border-r border-[var(--brand-border)] font-semibold text-[var(--brand-text)]">
             Cell ID · Site · Vendor
           </div>
           <div className="flex-1 relative h-8 overflow-hidden">
@@ -354,9 +354,9 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
                               .finally(() => setCellLoading(false));
                           }}
                           style={{ height: `${ROW_HEIGHT}px` }}
-                          className={`w-full px-2.5 flex items-center justify-between text-[10px] border-b border-slate-100 leading-none text-left hover:bg-blue-50 ${
+                          className={`w-full px-2.5 flex items-center justify-between text-[10px] border-b border-[var(--brand-border)] leading-none text-left hover:bg-[var(--brand-blue-light)] ${
                             selectedCell?.cell.cell_id === cell.cell_id
-                              ? "bg-blue-50 text-blue-800"
+                              ? "bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)]"
                               : ""
                           }`}
                         >
@@ -403,7 +403,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
 
                   {hoverInfo && data && (
                     <div
-                      className="pointer-events-none absolute z-20 bg-slate-900 text-white text-xs rounded-lg px-3 py-2 shadow-lg border border-slate-700 space-y-1 min-w-[210px]"
+                      className="pointer-events-none absolute z-20 bg-[var(--brand-sidebar)] text-white text-xs rounded-lg px-3 py-2 shadow-lg border border-[#2B3359] space-y-1 min-w-[210px]"
                       style={{
                         left: `${Math.min(canvasWidth - 230, Math.max(8, hoverInfo.x + 14))}px`,
                         top: `${Math.min(VIEWPORT_HEIGHT - 95, Math.max(8, hoverInfo.y + 12))}px`,
@@ -450,7 +450,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
       </div>
       {/* Selected Cell Drilldown Panel */}
       {(cellLoading || cellError || selectedCell) && (
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4">
           {cellError ? (
             <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
               {cellError}

@@ -70,19 +70,19 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Filter Controls */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center gap-3">
+      <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-4 shadow-xs flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-4 w-4 text-[var(--brand-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by site ID, cell ID, incident, or ticket..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-[var(--brand-border)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
           />
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+        <div className="inline-flex rounded-lg border border-[var(--brand-border)] bg-[var(--brand-blue-light)] p-0.5">
           {(
             [
               { id: "all", label: `All (${totals.all})` },
@@ -96,8 +96,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               onClick={() => setClassification(item.id)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
                 classification === item.id
-                  ? "bg-white text-blue-700 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-[var(--brand-primary-dark)] shadow-xs"
+                  : "text-[var(--brand-text-secondary)] hover:text-[var(--brand-text)]"
               }`}
             >
               {item.label}
@@ -109,7 +109,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
           aria-label="Filter by vendor"
           value={vendor}
           onChange={(e) => setVendor(e.target.value)}
-          className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700"
+          className="px-3 py-2 text-xs font-medium border border-[var(--brand-border)] rounded-lg bg-white text-[var(--brand-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
         >
           <option value="ALL">All Vendors</option>
           {vendors.map((v) => (
@@ -123,7 +123,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
           aria-label="Filter by cluster"
           value={cluster}
           onChange={(e) => setCluster(e.target.value)}
-          className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700"
+          className="px-3 py-2 text-xs font-medium border border-[var(--brand-border)] rounded-lg bg-white text-[var(--brand-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)]"
         >
           <option value="ALL">All Clusters</option>
           {clusters.map((c) => (
@@ -145,7 +145,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
         <div
           className={`${
             selected ? "lg:col-span-2" : "lg:col-span-3"
-          } bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden`}
+          } bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] shadow-xs overflow-hidden`}
         >
           <div
             className="overflow-x-auto max-h-[640px]"
@@ -154,7 +154,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
             tabIndex={0}
           >
             <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
+              <thead className="bg-[var(--brand-bg)] border-b border-[var(--brand-border)] text-[var(--brand-text-secondary)] sticky top-0 z-10">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-semibold">
                     Incident ID
@@ -250,8 +250,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                         onClick={() => setSelected(inc)}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? "bg-blue-50/70"
-                            : "hover:bg-slate-50"
+                            ? "bg-[var(--brand-blue-light)]"
+                            : "hover:bg-[#F8F9FD]"
                         }`}
                       >
                         <td className="px-4 py-3 font-mono font-semibold text-slate-900">
@@ -300,7 +300,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
 
         {/* Selected Incident Detail Panel */}
         {selected && (
-          <aside className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4 h-fit">
+          <aside className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4 h-fit">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
@@ -331,7 +331,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               </button>
             </div>
 
-            <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1.5 border border-slate-100">
+            <div className="bg-[var(--brand-bg)] rounded-lg p-3 text-xs space-y-1.5 border border-[var(--brand-border)]">
               <div className="flex justify-between">
                 <span className="text-slate-500">Start ({timezone})</span>
                 <span className="font-medium text-slate-900">
@@ -359,10 +359,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
             </div>
 
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-text-secondary)] mb-1.5">
                 Classification Explanation
               </h4>
-              <p className="text-xs text-slate-700 leading-relaxed bg-blue-50/50 border border-blue-100 rounded-lg p-3">
+              <p className="text-xs text-[var(--brand-text)] leading-relaxed bg-[var(--brand-lavender)] border border-[var(--brand-border)] rounded-lg p-3">
                 {selected.classification_reason}
               </p>
             </div>

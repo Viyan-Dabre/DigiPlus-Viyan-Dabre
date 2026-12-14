@@ -99,12 +99,12 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
       {/* Suspects List */}
       <div className="space-y-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-4 shadow-xs">
+          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--brand-text)]">
             <Moon className="h-4 w-4 text-amber-600" />
             <span>Detected Sleeping Cells ({suspects.length})</span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[var(--brand-text-secondary)] mt-1">
             Cells reporting 100% availability (300s) with zero connected users and
             zero downlink traffic across 6+ consecutive Day-2 slots where Day-1
             matched slots carried ≥100 MB with ≥80% active intervals.
@@ -122,10 +122,10 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                   setSelectedId(sc.cell_id);
                   setSelectedRunIdx("all");
                 }}
-                className={`w-full text-left bg-white rounded-xl border p-4 transition-all shadow-xs ${
+                className={`w-full text-left bg-[var(--brand-card)] rounded-xl border p-4 transition-all shadow-xs ${
                   isActive
-                    ? "border-blue-600 ring-2 ring-blue-100"
-                    : "border-slate-200 hover:border-slate-300"
+                    ? "border-[var(--brand-primary)] ring-2 ring-[var(--brand-blue-light)]"
+                    : "border-[var(--brand-border)] hover:border-[#C8D1EB]"
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -171,7 +171,7 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
       {/* Selected Suspect Evidence & Comparison Chart */}
       {selected && (
         <div className="xl:col-span-2 space-y-5">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 font-mono">
@@ -234,13 +234,13 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
           </div>
 
           {/* Yesterday vs Today Evidence Chart */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <div className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-sm font-semibold text-slate-900">
+                <h4 className="text-sm font-semibold text-[var(--brand-text)]">
                   Day-1 Baseline vs Day-2 Traffic (MB per 5-min Slot)
                 </h4>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--brand-text-secondary)]">
                   Missing intervals appear as explicit line breaks (gaps).
                 </p>
               </div>
@@ -251,8 +251,8 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                   onClick={() => setSelectedRunIdx("all")}
                   className={`px-2.5 py-1 rounded-md text-xs font-semibold border ${
                     selectedRunIdx === "all"
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      ? "bg-[var(--brand-primary-dark)] text-white border-[var(--brand-primary-dark)]"
+                      : "bg-white text-[var(--brand-text)] border-[var(--brand-border)] hover:bg-[var(--brand-blue-light)]"
                   }`}
                 >
                   Full Window ({selected.runs.length} run{selected.runs.length > 1 ? "s" : ""})
@@ -264,8 +264,8 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                     onClick={() => setSelectedRunIdx(idx)}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold border ${
                       selectedRunIdx === idx
-                        ? "bg-blue-600 text-white border-blue-600"
-                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        ? "bg-[var(--brand-primary-dark)] text-white border-[var(--brand-primary-dark)]"
+                        : "bg-white text-[var(--brand-text)] border-[var(--brand-border)] hover:bg-[var(--brand-blue-light)]"
                     }`}
                   >
                     Run #{idx + 1} ({run.duration_minutes}m)
@@ -277,14 +277,14 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7F0" />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    tick={{ fontSize: 11, fill: "#64748B" }}
                     minTickGap={24}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    tick={{ fontSize: 11, fill: "#64748B" }}
                     tickFormatter={(v) => `${v} MB`}
                     width={64}
                   />
@@ -293,9 +293,9 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                       if (!active || !payload?.length) return null;
                       const pt = payload[0].payload;
                       return (
-                        <div className="bg-slate-900 text-white text-xs rounded-lg p-3 shadow-lg border border-slate-700 space-y-1">
+                        <div className="bg-[var(--brand-sidebar)] text-white text-xs rounded-lg p-3 shadow-lg border border-[#2B3359] space-y-1">
                           <div className="font-semibold">{pt.fullTs}</div>
-                          <div className="text-blue-300">
+                          <div className="text-[#C4B5FD]">
                             Yesterday:{" "}
                             {pt.yesterdayMb !== null ? `${pt.yesterdayMb} MB` : "Missing"}
                           </div>
@@ -323,7 +323,7 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                     type="monotone"
                     dataKey="yesterdayMb"
                     name="Yesterday (Day 1 Baseline)"
-                    stroke="#2563eb"
+                    stroke="#9275D9"
                     strokeWidth={2}
                     dot={{ r: 2 }}
                     connectNulls={false}

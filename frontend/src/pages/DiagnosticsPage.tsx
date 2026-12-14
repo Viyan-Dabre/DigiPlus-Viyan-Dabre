@@ -94,13 +94,13 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
     <div className="space-y-6">
       {/* Measurements vs Configuration */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
           <div className="flex items-center gap-2 mb-3">
-            <Cpu className="h-4 w-4 text-blue-600" />
-            <h3 className="text-sm font-semibold text-slate-900">
+            <Cpu className="h-4 w-4 text-[var(--brand-primary-dark)]" />
+            <h3 className="text-sm font-semibold text-[var(--brand-text)]">
               Actual Pipeline Measurements
             </h3>
-            <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
+            <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded bg-[var(--brand-blue-light)] text-[var(--brand-primary-dark)]">
               Measured from CSV
             </span>
           </div>
@@ -115,13 +115,13 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
         </section>
 
         <div className="space-y-6">
-          <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
             <div className="flex items-center gap-2 mb-3">
-              <SlidersHorizontal className="h-4 w-4 text-slate-600" />
-              <h3 className="text-sm font-semibold text-slate-900">
+              <SlidersHorizontal className="h-4 w-4 text-[var(--brand-secondary-dark)]" />
+              <h3 className="text-sm font-semibold text-[var(--brand-text)]">
                 Pipeline Configuration Parameters
               </h3>
-              <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+              <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded bg-[var(--brand-lavender)] text-[var(--brand-secondary-dark)]">
                 Static Config
               </span>
             </div>
@@ -136,7 +136,7 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
           </section>
 
           {/* Challenge Answers A1-A7 */}
-          <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
             <div className="flex items-center gap-2 mb-3">
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               <h3 className="text-sm font-semibold text-slate-900">
@@ -176,7 +176,7 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
       </div>
 
       {/* Data Dictionary Discrepancy + Vendor PRB Verification */}
-      <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+      <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs space-y-4">
         <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg p-4">
           <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="text-xs space-y-1.5">
@@ -223,7 +223,7 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
                   <td className="py-2.5 pr-3 text-right font-mono">
                     {v.raw_min} / {v.raw_max}
                   </td>
-                  <td className="py-2.5 pr-3 text-right font-mono font-semibold text-blue-700">
+                  <td className="py-2.5 pr-3 text-right font-mono font-semibold text-[var(--brand-primary-dark)]">
                     {v.normalized_min} / {v.normalized_max}
                   </td>
                   <td className="py-2.5 text-right font-mono font-semibold">
@@ -237,7 +237,7 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
       </section>
 
       {/* Maintenance Windows Reference */}
-      <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+      <section className="bg-[var(--brand-card)] rounded-xl border border-[var(--brand-border)] p-5 shadow-xs">
         <h3 className="text-sm font-semibold text-slate-900 mb-3">
           Approved Maintenance Windows ({stats.maintenance_windows.length} tickets, showing{" "}
           {timezone})
