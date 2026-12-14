@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, Moon } from "lucide-react";
+import { AlertCircle, Grid3x3, Moon } from "lucide-react";
 import {
   CartesianGrid,
   Legend,
@@ -12,15 +12,21 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../services/api";
-import type { SleepingCellSuspect, TimezoneMode } from "../types/api";
+import type { HeatmapFocus, SleepingCellSuspect, TimezoneMode } from "../types/api";
 import { formatBytes, formatTimestamp } from "../utils/format";
 
 interface SleepingCellsPageProps {
   timezone: TimezoneMode;
+  gridStartEpoch: number;
+  totalSlots: number;
+  onViewOnHeatmap: (focus: HeatmapFocus) => void;
 }
 
 export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
   timezone,
+  gridStartEpoch,
+  totalSlots,
+  onViewOnHeatmap,
 }) => {
   const [suspects, setSuspects] = useState<SleepingCellSuspect[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -185,7 +191,7 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                   {formatTimestamp(selected.end_utc, selected.end_ist, timezone)}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 font-semibold">
                   Avail: {selected.availability_pct.toFixed(0)}%
                 </span>
@@ -196,6 +202,32 @@ export const SleepingCellsPage: React.FC<SleepingCellsPageProps> = ({
                   Busy Baseline: {selected.historical_busy_slots}/
                   {selected.matched_slots_count} slots
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const hlStart = Math.max(
+                      0,
+                      Math.floor((selected.start_epoch - gridStartEpoch) / 300)
+                    );
+                    const hlEnd = Math.min(
+                      totalSlots,
+                      Math.ceil((selected.end_epoch - gridStartEpoch) / 300)
+                    );
+                    onViewOnHeatmap({
+                      cell: selected.cell_id,
+                      site: selected.site_id,
+                      startSlot: Math.max(0, hlStart - 6),
+                      endSlot: Math.min(totalSlots, hlEnd + 6),
+                      highlightStartSlot: hlStart,
+                      highlightEndSlot: hlEnd,
+                      label: `${selected.cell_id} (Sleeping)`,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--brand-primary-dark)] text-white hover:opacity-95 transition-opacity"
+                >
+                  <Grid3x3 className="h-3.5 w-3.5" />
+                  <span>View on Heatmap</span>
+                </button>
               </div>
             </div>
 

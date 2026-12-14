@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { RotateCcw, Search, X } from "lucide-react";
 import { api } from "../services/api";
 import type {
   CellDetailResponse,
   HeatmapCellRow,
+  HeatmapFocus,
   HeatmapResponse,
   TimezoneMode,
 } from "../types/api";
@@ -13,6 +14,8 @@ interface HeatmapPageProps {
   timezone: TimezoneMode;
   vendors: string[];
   clusters: string[];
+  focus?: HeatmapFocus | null;
+  onClearFocus?: () => void;
 }
 
 const STATE_COLOR_MAP: Record<string, { label: string; color: string }> = {
@@ -41,15 +44,23 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
   timezone,
   vendors,
   clusters,
+  focus,
+  onClearFocus,
 }) => {
   const [data, setData] = useState<HeatmapResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [cellSearch, setCellSearch] = useState("");
-  const [siteSearch, setSiteSearch] = useState("");
+  const [cellSearch, setCellSearch] = useState(focus?.cell ?? "");
+  const [siteSearch, setSiteSearch] = useState(focus?.site ?? "");
   const [vendor, setVendor] = useState("ALL");
   const [cluster, setCluster] = useState("ALL");
+  const [timePreset, setTimePreset] = useState<"full" | "day1" | "day2" | "focus">(
+    focus ? "focus" : "full"
+  );
+  const [customRange, setCustomRange] = useState<{ start: number; end: number } | null>(
+    focus ? { start: focus.startSlot, end: focus.endSlot } : null
+  );
 
   const [scrollTop, setScrollTop] = useState(0);
   const [canvasWidth, setCanvasWidth] = useState(960);
@@ -61,6 +72,42 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Sync incoming navigation focus from Incident Explorer or Sleeping Cells
+  useEffect(() => {
+    if (!focus) return;
+    setCellSearch(focus.cell ?? "");
+    setSiteSearch(focus.cell ? "" : (focus.site ?? ""));
+    setVendor("ALL");
+    setCluster("ALL");
+    setTimePreset("focus");
+    setCustomRange({ start: focus.startSlot, end: focus.endSlot });
+    if (focus.cell) {
+      setCellLoading(true);
+      setCellError(null);
+      api
+        .getCellDetail(focus.cell)
+        .then(setSelectedCell)
+        .catch((err) =>
+          setCellError(
+            err instanceof Error ? err.message : "Failed to load cell details"
+          )
+        )
+        .finally(() => setCellLoading(false));
+    }
+  }, [focus]);
+
+  const handleResetView = () => {
+    setCellSearch("");
+    setSiteSearch("");
+    setVendor("ALL");
+    setCluster("ALL");
+    setTimePreset("full");
+    setCustomRange(null);
+    setSelectedCell(null);
+    setCellError(null);
+    onClearFocus?.();
+  };
 
   useEffect(() => {
     let active = true;
@@ -109,6 +156,20 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
 
   const cells = data?.cells ?? [];
   const totalSlots = data?.grid.total_slots ?? 576;
+  const daySlots = Math.max(1, Math.floor(totalSlots / 2));
+
+  const { viewStartSlot, viewEndSlot } = useMemo(() => {
+    if (timePreset === "day1") return { viewStartSlot: 0, viewEndSlot: daySlots };
+    if (timePreset === "day2") return { viewStartSlot: daySlots, viewEndSlot: totalSlots };
+    if (timePreset === "focus" && customRange) {
+      const s = Math.max(0, Math.min(totalSlots - 1, customRange.start));
+      const e = Math.max(s + 1, Math.min(totalSlots, customRange.end));
+      return { viewStartSlot: s, viewEndSlot: e };
+    }
+    return { viewStartSlot: 0, viewEndSlot: totalSlots };
+  }, [timePreset, customRange, daySlots, totalSlots]);
+
+  const visibleSlots = Math.max(1, viewEndSlot - viewStartSlot);
 
   // Compute visible row range for virtualized rendering
   const visibleRange = useMemo(() => {
@@ -136,7 +197,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
     ctx.fillStyle = "#F8F9FD";
     ctx.fillRect(0, 0, cssWidth, cssHeight);
 
-    const slotWidth = cssWidth / totalSlots;
+    const slotWidth = cssWidth / visibleSlots;
     const { startIdx, endIdx } = visibleRange;
 
     for (let r = startIdx; r < endIdx; r++) {
@@ -144,39 +205,59 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
       const y = r * ROW_HEIGHT - scrollTop;
       const rowStr = cell.heatmap_row;
 
-      // Run-length encode contiguous same-state intervals to minimize fillRect calls
-      let runStart = 0;
-      let runCode = rowStr[0] || "M";
-      for (let s = 1; s <= totalSlots; s++) {
-        const code = s < totalSlots ? rowStr[s] : "";
+      // Run-length encode contiguous same-state intervals within [viewStartSlot, viewEndSlot)
+      let runStart = viewStartSlot;
+      let runCode = rowStr[viewStartSlot] || "M";
+      for (let s = viewStartSlot + 1; s <= viewEndSlot; s++) {
+        const code = s < viewEndSlot ? rowStr[s] : "";
         if (code !== runCode) {
           const info = STATE_COLOR_MAP[runCode] ?? STATE_COLOR_MAP.M;
           ctx.fillStyle = info.color;
-          const x0 = Math.floor(runStart * slotWidth);
-          const x1 = Math.ceil(s * slotWidth);
+          const x0 = Math.floor((runStart - viewStartSlot) * slotWidth);
+          const x1 = Math.ceil((s - viewStartSlot) * slotWidth);
           ctx.fillRect(x0, y, Math.max(1, x1 - x0), ROW_HEIGHT - 1);
           runStart = s;
           runCode = code;
         }
       }
     }
-  }, [data, cells, totalSlots, canvasWidth, scrollTop, visibleRange]);
+
+    // Highlight focused incident or sleeping-cell window when active
+    if (
+      focus?.highlightStartSlot !== undefined &&
+      focus?.highlightEndSlot !== undefined &&
+      timePreset === "focus"
+    ) {
+      const hs = Math.max(viewStartSlot, focus.highlightStartSlot);
+      const he = Math.min(viewEndSlot, focus.highlightEndSlot);
+      if (he > hs) {
+        const hx0 = Math.floor((hs - viewStartSlot) * slotWidth);
+        const hx1 = Math.ceil((he - viewStartSlot) * slotWidth);
+        const drawHeight = Math.min(cssHeight, cells.length * ROW_HEIGHT);
+        ctx.fillStyle = "rgba(79, 115, 217, 0.14)";
+        ctx.fillRect(hx0, 0, Math.max(2, hx1 - hx0), drawHeight);
+        ctx.strokeStyle = "#3B5CC4";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(hx0 + 0.5, 0.5, Math.max(2, hx1 - hx0 - 1), Math.max(1, drawHeight - 1));
+      }
+    }
+  }, [data, cells, totalSlots, viewStartSlot, viewEndSlot, visibleSlots, canvasWidth, scrollTop, visibleRange, focus, timePreset]);
 
   const timeTicks = useMemo(() => {
     if (!data || totalSlots === 0) return [];
     const utcList = data.grid.slot_timestamps_utc;
     const istList = data.grid.slot_timestamps_ist;
-    const step = 72; // Every 6 hours (72 * 5min)
+    const step = Math.max(1, Math.ceil(visibleSlots / 8));
     const ticks: Array<{ idx: number; pct: number; label: string }> = [];
-    for (let i = 0; i < totalSlots; i += step) {
+    for (let i = viewStartSlot; i < viewEndSlot; i += step) {
       ticks.push({
         idx: i,
-        pct: (i / totalSlots) * 100,
+        pct: ((i - viewStartSlot) / visibleSlots) * 100,
         label: formatTimestamp(utcList[i] ?? "", istList[i] ?? "", timezone, true),
       });
     }
     return ticks;
-  }, [data, totalSlots, timezone]);
+  }, [data, totalSlots, viewStartSlot, viewEndSlot, visibleSlots, timezone]);
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!data || cells.length === 0) return;
@@ -185,10 +266,11 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
     const y = e.clientY - rect.top;
 
     const rowIdx = Math.floor((y + scrollTop) / ROW_HEIGHT);
-    const slotIdx = Math.min(
-      totalSlots - 1,
-      Math.max(0, Math.floor((x / rect.width) * totalSlots))
+    const localSlot = Math.min(
+      visibleSlots - 1,
+      Math.max(0, Math.floor((x / rect.width) * visibleSlots))
     );
+    const slotIdx = viewStartSlot + localSlot;
 
     if (rowIdx >= 0 && rowIdx < cells.length) {
       const cell = cells[rowIdx];
@@ -252,9 +334,50 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
           </select>
 
           <div className="text-xs font-medium text-slate-600 ml-auto">
-            Showing {cells.length} cells × {totalSlots} intervals (
-            {(cells.length * totalSlots).toLocaleString()} positions)
+            Showing {cells.length} cells × {visibleSlots} intervals (
+            {(cells.length * visibleSlots).toLocaleString()} positions)
           </div>
+        </div>
+
+        {/* Time Window Controls & Focus Reset */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-slate-600 mr-1">Time Window:</span>
+            {(
+              [
+                { id: "full", label: "Full 48h" },
+                { id: "day1", label: "Day 1" },
+                { id: "day2", label: "Day 2" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTimePreset(opt.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                  timePreset === opt.id
+                    ? "bg-[var(--brand-primary-dark)] text-white border-[var(--brand-primary-dark)]"
+                    : "bg-white text-[var(--brand-text)] border-[var(--brand-border)] hover:bg-[var(--brand-blue-light)]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            {focus?.label && timePreset === "focus" && (
+              <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--brand-lavender)] text-[var(--brand-secondary-dark)] border border-[var(--brand-border)]">
+                Focus: {focus.label}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetView}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border border-[var(--brand-border)] bg-white text-[var(--brand-text)] hover:bg-[var(--brand-blue-light)] transition-colors"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset View (480 cells)</span>
+          </button>
         </div>
 
         {/* Colour Legend */}

@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Grid3x3, Search, X } from "lucide-react";
 import { api } from "../services/api";
-import type { Incident, TimezoneMode } from "../types/api";
+import type { HeatmapFocus, Incident, TimezoneMode } from "../types/api";
 import { formatTimestamp } from "../utils/format";
 
 interface IncidentsPageProps {
   timezone: TimezoneMode;
   vendors: string[];
   clusters: string[];
+  gridStartEpoch: number;
+  totalSlots: number;
+  onViewOnHeatmap: (focus: HeatmapFocus) => void;
 }
 
 export const IncidentsPage: React.FC<IncidentsPageProps> = ({
   timezone,
   vendors,
   clusters,
+  gridStartEpoch,
+  totalSlots,
+  onViewOnHeatmap,
 }) => {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [totals, setTotals] = useState({ all: 0, planned: 0, unplanned: 0 });
@@ -357,6 +363,32 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                 </span>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const hlStart = Math.max(
+                  0,
+                  Math.floor((selected.start_epoch - gridStartEpoch) / 300)
+                );
+                const hlEnd = Math.min(
+                  totalSlots,
+                  Math.ceil((selected.end_epoch - gridStartEpoch) / 300)
+                );
+                onViewOnHeatmap({
+                  site: selected.site_id,
+                  startSlot: Math.max(0, hlStart - 6),
+                  endSlot: Math.min(totalSlots, hlEnd + 6),
+                  highlightStartSlot: hlStart,
+                  highlightEndSlot: hlEnd,
+                  label: `${selected.incident_id} · ${selected.site_id}`,
+                });
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--brand-primary-dark)] text-white hover:opacity-95 transition-opacity"
+            >
+              <Grid3x3 className="h-3.5 w-3.5" />
+              <span>View on Heatmap</span>
+            </button>
 
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-text-secondary)] mb-1.5">

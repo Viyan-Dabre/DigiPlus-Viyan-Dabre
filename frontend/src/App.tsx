@@ -67,6 +67,13 @@ export const App: React.FC = () => {
 
   const vendors = summaryData?.filters.vendors ?? ["ALPHA", "BRAVO", "CHARLIE"];
   const clusters = summaryData?.filters.clusters ?? [];
+  const gridStartEpoch = trafficSeries[0]?.ts_epoch ?? 0;
+  const totalSlots = summaryData?.summary.total_slots ?? 576;
+
+  const handleViewOnHeatmap = (focus: HeatmapFocus) => {
+    setHeatmapFocus(focus);
+    setActivePage("heatmap");
+  };
 
   return (
     <Layout
@@ -101,6 +108,9 @@ export const App: React.FC = () => {
               timezone={timezone}
               vendors={vendors}
               clusters={clusters}
+              gridStartEpoch={gridStartEpoch}
+              totalSlots={totalSlots}
+              onViewOnHeatmap={handleViewOnHeatmap}
             />
           )}
           {activePage === "heatmap" && (
@@ -108,10 +118,17 @@ export const App: React.FC = () => {
               timezone={timezone}
               vendors={vendors}
               clusters={clusters}
+              focus={heatmapFocus}
+              onClearFocus={() => setHeatmapFocus(null)}
             />
           )}
           {activePage === "sleeping" && (
-            <SleepingCellsPage timezone={timezone} />
+            <SleepingCellsPage
+              timezone={timezone}
+              gridStartEpoch={gridStartEpoch}
+              totalSlots={totalSlots}
+              onViewOnHeatmap={handleViewOnHeatmap}
+            />
           )}
           {activePage === "diagnostics" && (
             <DiagnosticsPage timezone={timezone} />
