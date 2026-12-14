@@ -221,28 +221,32 @@ def run_pipeline(
     ctrl_queues = [ctx.Queue(maxsize=4) for _ in range(cfg.workers)]
     meta_queue = ctx.Queue()
 
-    with tempfile.TemporaryDirectory(prefix="signalshift_part_") as tmp_dir:
-        tmp_path = Path(tmp_dir)
+    tmp_dir_obj = tempfile.TemporaryDirectory(prefix="signalshift_part_")
+    try:
+        tmp_path = Path(tmp_dir_obj.name)
+        staging_paths = [tmp_path / f"worker_{wid}.sqlite" for wid in range(cfg.workers)]
         processes: list[mp.Process] = []
         for wid in range(cfg.workers):
             p = ctx.Process(
                 target=worker_loop,
                 args=(
                     wid,
-                    str(tmp_path / f"worker_{wid}.sqlite"),
+                    str(staging_paths[wid]),
                     worker_cells[wid],
                     maintenance_by_site,
                     cfg.sleeping,
                     in_queues[wid],
                     meta_queue,
                     ctrl_queues[wid],
+                    cfg.min_down_intervals,
+                    persist,
                 ),
             )
             p.start()
             processes.append(p)
 
         # Stream KPI CSV row by row with bounded per-worker batches
-        batches: list[list[tuple[str, int, int, int, str, int, int]]] = [
+        batches: list[list[tuple[str, int, int, int, str, int, int, int, int]]] = [
             [] for _ in range(cfg.workers)
         ]
         streamed_rows = 0
@@ -258,6 +262,8 @@ def run_pipeline(
                 i_bytes = col_idx["dl_bytes_total"]
                 i_prb = col_idx["prb_util"]
                 i_rrc = col_idx["rrc_conn"]
+                i_drop = col_idx.get("drop_calls")
+                i_att = col_idx.get("call_attempts")
                 i_avail = col_idx["avail_sec"]
 
                 for row in reader:
@@ -273,6 +279,8 @@ def run_pipeline(
                         int(row[i_bytes]),
                         row[i_prb].strip(),
                         int(row[i_rrc]),
+                        int(row[i_drop]) if i_drop is not None and row[i_drop].strip() else 0,
+                        int(row[i_att]) if i_att is not None and row[i_att].strip() else 0,
                         int(row[i_avail]),
                     )
                     streamed_rows += 1
@@ -332,6 +340,7 @@ def run_pipeline(
             }
 
             all_cell_summaries: list[dict[str, Any]] = []
+            all_down_runs: list[CellOutagePeriod] = []
             all_qualifying_outages: list[CellOutagePeriod] = []
             all_sleeping: list[SleepingCellSuspect] = []
             heatmap_rows: dict[str, list[str]] = {}
@@ -348,6 +357,7 @@ def run_pipeline(
                 for vname, vstats in payload["vendor_stats"].items():
                     vendor_stats[vname].merge(vstats)
                 all_cell_summaries.extend(payload["cell_summaries"])
+                all_down_runs.extend(payload["all_down_runs"])
                 all_qualifying_outages.extend(payload["qualifying_outages"])
                 all_sleeping.extend(payload["sleeping_suspects"])
                 for cid, hrow in payload["heatmap_rows"].items():
@@ -364,6 +374,15 @@ def run_pipeline(
                 if p.is_alive():
                     p.terminate()
                     p.join(timeout=5)
+    except BaseException:
+        tmp_dir_obj.cleanup()
+        raise
+
+    if persist:
+        # Keep staging_paths alive inside TemporaryDirectory until persistence completes
+        _staging_paths_for_persist: Optional[list[Path]] = staging_paths
+    else:
+        _staging_paths_for_persist = None
 
     # Merge site-level incidents deterministically across all sites
     merged_incidents: list[MergedIncident] = merge_site_incidents(
@@ -506,6 +525,8 @@ def run_pipeline(
                 "ts_ist": format_ist_timestamp(ep),
                 "bytes": traffic_buckets[idx],
                 "gb": round(traffic_buckets[idx] / BYTES_PER_GB, 4),
+                "prb_sum": prb_sum_buckets[idx],
+                "prb_count": prb_cnt_buckets[idx],
                 "mean_prb": slot_prb,
                 "active_cells": active_buckets[idx],
                 "down_cells": down_buckets[idx],
@@ -708,6 +729,7 @@ def run_pipeline(
             "batch_size": cfg.batch_size,
             "queue_maxsize": cfg.queue_maxsize,
             "late_arrival_window_seconds": 7200,
+            "min_down_intervals": cfg.min_down_intervals,
             "sleeping_min_consecutive_intervals": cfg.sleeping.min_consecutive_intervals,
             "sleeping_min_historical_bytes": cfg.sleeping.min_historical_bytes,
             "sleeping_min_historical_positive_ratio": cfg.sleeping.min_historical_positive_ratio,
@@ -743,20 +765,49 @@ def run_pipeline(
         for w in all_maintenance
     ]
 
+    down_runs_serialized = [
+        {
+            "cell_id": r.cell_id,
+            "site_id": r.site_id,
+            "cluster": r.cluster,
+            "vendor": r.vendor,
+            "start_epoch": r.start_epoch,
+            "end_epoch": r.end_epoch,
+            "down_intervals": r.down_intervals,
+        }
+        for r in all_down_runs
+    ]
+
     results = {
         "summary": summary,
         "answers": answers,
         "pipeline_stats": pipeline_stats,
+        "baseline_summary": summary,
+        "baseline_answers": answers,
+        "baseline_pipeline_stats": pipeline_stats,
+        "change_request": {
+            "applied": False,
+            "min_down_intervals_before": cfg.min_down_intervals,
+            "min_down_intervals_after": None,
+        },
         "grid_meta": grid_meta,
         "maintenance_windows": maintenance_serialized,
         "cells": cells_output,
         "traffic_series": traffic_series,
         "incidents": incidents_output,
         "sleeping_cells": sleeping_output,
+        "all_down_runs": down_runs_serialized,
     }
 
-    if persist:
-        persist_pipeline_results(cfg.db_path, results)
+    try:
+        if persist:
+            persist_pipeline_results(
+                cfg.db_path,
+                results,
+                staging_db_paths=_staging_paths_for_persist,
+            )
+    finally:
+        tmp_dir_obj.cleanup()
 
     return results
 
@@ -816,7 +867,32 @@ def main() -> None:
         default=PipelineConfig().db_path,
         help="Output SQLite database path",
     )
+    parser.add_argument(
+        "--min-down-intervals",
+        type=int,
+        default=2,
+        help="Minimum consecutive down intervals for an outage (default: 2)",
+    )
+    parser.add_argument(
+        "--apply-late",
+        type=Path,
+        default=None,
+        help="Apply incremental late CSV corrections on existing persisted DB",
+    )
     args = parser.parse_args()
+
+    if args.apply_late is not None:
+        from backend.apply_change import apply_late_correction
+
+        report = apply_late_correction(
+            late_csv=args.apply_late,
+            db_path=args.db,
+            cells_csv=args.cells,
+            maintenance_csv=args.maintenance,
+            min_down_intervals=args.min_down_intervals,
+        )
+        print(json.dumps(report, indent=2))
+        return
 
     if args.benchmark:
         cfg_1 = PipelineConfig(

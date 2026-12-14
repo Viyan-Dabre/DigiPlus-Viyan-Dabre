@@ -46,4 +46,5 @@ class PipelineConfig:
     workers: int = 4
     batch_size: int = 500
     queue_maxsize: int = 32
+    min_down_intervals: int = 2
     sleeping: SleepingCellConfig = SleepingCellConfig()

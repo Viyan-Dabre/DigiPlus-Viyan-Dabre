@@ -50,6 +50,8 @@ def _init_staging_db(db_path: Path) -> sqlite3.Connection:
             dl_bytes_total INTEGER NOT NULL,
             prb_raw TEXT NOT NULL,
             rrc_conn INTEGER NOT NULL,
+            drop_calls INTEGER NOT NULL DEFAULT 0,
+            call_attempts INTEGER NOT NULL DEFAULT 0,
             avail_sec INTEGER NOT NULL,
             PRIMARY KEY (cell_id, ts_epoch)
         )
@@ -60,19 +62,22 @@ def _init_staging_db(db_path: Path) -> sqlite3.Connection:
 
 _UPSERT_SQL = """
 INSERT INTO staging (
-    cell_id, ts_epoch, ingest_seq, dl_bytes_total, prb_raw, rrc_conn, avail_sec
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+    cell_id, ts_epoch, ingest_seq, dl_bytes_total, prb_raw,
+    rrc_conn, drop_calls, call_attempts, avail_sec
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(cell_id, ts_epoch) DO UPDATE SET
     ingest_seq = excluded.ingest_seq,
     dl_bytes_total = excluded.dl_bytes_total,
     prb_raw = excluded.prb_raw,
     rrc_conn = excluded.rrc_conn,
+    drop_calls = excluded.drop_calls,
+    call_attempts = excluded.call_attempts,
     avail_sec = excluded.avail_sec
 WHERE excluded.ingest_seq > staging.ingest_seq
 """
 
 
-def _analyze_cell_stream(
+def analyze_cell_stream(
     cell_meta: CellMeta,
     rows_iter: list[tuple[int, int, str, int, int]],
     grid_start_epoch: int,
@@ -85,6 +90,7 @@ def _analyze_cell_stream(
     active_buckets: list[int],
     down_buckets: list[int],
     vendor_stats: VendorPrbStats,
+    min_down_intervals: int = 2,
 ) -> dict[str, Any]:
     """Run chronological per-cell analytics over deduplicated rows for one cell."""
     traffic_state = CellTrafficState()
@@ -93,6 +99,7 @@ def _analyze_cell_stream(
         site_id=cell_meta.site_id,
         cluster=cell_meta.cluster,
         vendor=cell_meta.vendor,
+        min_down_intervals=min_down_intervals,
     )
 
     decomm_ep = cell_meta.decommissioned_at_epoch
@@ -168,8 +175,8 @@ def _analyze_cell_stream(
 
     outage_detector.finalize()
 
-    for iso_ep in outage_detector.isolated_down_epochs:
-        s_idx = (iso_ep - grid_start_epoch) // INTERVAL_SECONDS
+    for down_ep in outage_detector.non_qualifying_down_epochs:
+        s_idx = (down_ep - grid_start_epoch) // INTERVAL_SECONDS
         if 0 <= s_idx < total_slots and heatmap[s_idx] != "D":
             heatmap[s_idx] = "P"
 
@@ -213,6 +220,7 @@ def _analyze_cell_stream(
         "empty_prb_count": cell_empty_prb,
         "down_intervals": outage_detector.down_intervals_total,
         "isolated_down_intervals": len(outage_detector.isolated_down_epochs),
+        "all_down_runs": outage_detector.all_down_runs,
         "qualifying_outages": outage_detector.qualifying_outages,
         "sleeping_suspect": suspect,
         "heatmap_row": "".join(heatmap),
@@ -228,6 +236,8 @@ def worker_loop(
     in_queue: Queue,
     meta_queue: Queue,
     ctrl_queue: Queue,
+    min_down_intervals: int = 2,
+    keep_staging_db: bool = False,
 ) -> None:
     """Worker process: disk-backed streaming ingestion followed by per-cell chronological analysis."""
     db_file = Path(staging_db_path)
@@ -274,6 +284,7 @@ def worker_loop(
         }
 
         cell_summaries: list[dict[str, Any]] = []
+        all_down_runs: list[CellOutagePeriod] = []
         qualifying_outages: list[CellOutagePeriod] = []
         sleeping_suspects: list[SleepingCellSuspect] = []
         heatmap_rows: dict[str, str] = {}
@@ -295,7 +306,7 @@ def worker_loop(
                 return
             meta = assigned_cells[current_cell_id]
             seen_cells.add(current_cell_id)
-            res = _analyze_cell_stream(
+            res = analyze_cell_stream(
                 cell_meta=meta,
                 rows_iter=current_rows,
                 grid_start_epoch=grid_start_epoch,
@@ -308,7 +319,9 @@ def worker_loop(
                 active_buckets=active_buckets,
                 down_buckets=down_buckets,
                 vendor_stats=vendor_stats[meta.vendor],
+                min_down_intervals=min_down_intervals,
             )
+            all_down_runs.extend(res.pop("all_down_runs"))
             qualifying_outages.extend(res.pop("qualifying_outages"))
             suspect = res.pop("sleeping_suspect")
             if suspect is not None:
@@ -328,7 +341,7 @@ def worker_loop(
         for cell_id in sorted(assigned_cells):
             if cell_id not in seen_cells:
                 meta = assigned_cells[cell_id]
-                res = _analyze_cell_stream(
+                res = analyze_cell_stream(
                     cell_meta=meta,
                     rows_iter=[],
                     grid_start_epoch=grid_start_epoch,
@@ -341,7 +354,9 @@ def worker_loop(
                     active_buckets=active_buckets,
                     down_buckets=down_buckets,
                     vendor_stats=vendor_stats[meta.vendor],
+                    min_down_intervals=min_down_intervals,
                 )
+                all_down_runs.extend(res.pop("all_down_runs"))
                 qualifying_outages.extend(res.pop("qualifying_outages"))
                 suspect = res.pop("sleeping_suspect")
                 if suspect is not None:
@@ -363,6 +378,7 @@ def worker_loop(
                     "down_buckets": down_buckets,
                     "vendor_stats": vendor_stats,
                     "cell_summaries": cell_summaries,
+                    "all_down_runs": all_down_runs,
                     "qualifying_outages": qualifying_outages,
                     "sleeping_suspects": sleeping_suspects,
                     "heatmap_rows": heatmap_rows,
@@ -377,7 +393,7 @@ def worker_loop(
         raise
     finally:
         conn.close()
-        if db_file.exists():
+        if not keep_staging_db and db_file.exists():
             try:
                 db_file.unlink()
             except OSError:

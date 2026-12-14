@@ -88,8 +88,11 @@ class CellOutageDetector:
     site_id: str
     cluster: str
     vendor: str
+    min_down_intervals: int = 2
     down_intervals_total: int = 0
     isolated_down_epochs: list[int] = field(default_factory=list)
+    non_qualifying_down_epochs: list[int] = field(default_factory=list)
+    all_down_runs: list[CellOutagePeriod] = field(default_factory=list)
     qualifying_outages: list[CellOutagePeriod] = field(default_factory=list)
     _run_start: Optional[int] = None
     _run_last: Optional[int] = None
@@ -98,20 +101,25 @@ class CellOutageDetector:
     def _flush_run(self) -> None:
         if self._run_len == 0 or self._run_start is None or self._run_last is None:
             return
+        period = CellOutagePeriod(
+            cell_id=self.cell_id,
+            site_id=self.site_id,
+            cluster=self.cluster,
+            vendor=self.vendor,
+            start_epoch=self._run_start,
+            end_epoch=self._run_last + INTERVAL_SECONDS,
+            down_intervals=self._run_len,
+        )
+        self.all_down_runs.append(period)
         if self._run_len == 1:
             self.isolated_down_epochs.append(self._run_start)
+        if self._run_len < self.min_down_intervals:
+            for ep in range(
+                self._run_start, self._run_last + INTERVAL_SECONDS, INTERVAL_SECONDS
+            ):
+                self.non_qualifying_down_epochs.append(ep)
         else:
-            self.qualifying_outages.append(
-                CellOutagePeriod(
-                    cell_id=self.cell_id,
-                    site_id=self.site_id,
-                    cluster=self.cluster,
-                    vendor=self.vendor,
-                    start_epoch=self._run_start,
-                    end_epoch=self._run_last + INTERVAL_SECONDS,
-                    down_intervals=self._run_len,
-                )
-            )
+            self.qualifying_outages.append(period)
         self._run_start = None
         self._run_last = None
         self._run_len = 0
