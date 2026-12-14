@@ -41,17 +41,17 @@ export const Layout: React.FC<LayoutProps> = ({
 }) => {
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-[var(--brand-bg)] text-[var(--brand-text)]">
-      {/* Deep Navy Sidebar */}
-      <aside className="w-full lg:w-64 bg-[var(--brand-sidebar)] text-slate-100 shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-[#252B4B]">
-        <div className="px-5 py-5 border-b border-[#252B4B] flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg brand-gradient flex items-center justify-center shrink-0">
+      {/* Blue-to-Purple Gradient Sidebar */}
+      <aside className="w-full lg:w-64 brand-sidebar-gradient text-white shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/15">
+        <div className="px-5 py-5 border-b border-white/15 flex items-center gap-3">
+          <div className="h-9 w-9 rounded-lg bg-white/20 border border-white/25 flex items-center justify-center shrink-0">
             <Radio className="h-5 w-5 text-white" />
           </div>
           <div>
             <h1 className="text-base font-semibold tracking-tight text-white">
               SignalShift
             </h1>
-            <p className="text-xs text-[#9AA4C7]">Network Operations Console</p>
+            <p className="text-xs text-[#E2E4FF]">Network Operations Console</p>
           </div>
         </div>
 
@@ -64,23 +64,25 @@ export const Layout: React.FC<LayoutProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap text-left ${
-                  isActive
-                    ? "brand-nav-active text-white"
-                    : "text-[#CBD2EB] hover:bg-[#232A4A] hover:text-white"
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap text-left ${
+                  isActive ? "brand-nav-active" : "brand-nav-inactive"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    isActive ? "text-white" : "text-white/80"
+                  }`}
+                />
                 <span>{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="hidden lg:block mt-auto p-4 border-t border-[#252B4B] text-xs text-[#9AA4C7] space-y-1">
-          <div className="font-medium text-[#CBD2EB]">Handover Ref</div>
+        <div className="hidden lg:block mt-auto p-4 border-t border-white/15 text-xs text-[#E2E4FF] space-y-1">
+          <div className="font-medium text-white/90">Handover Ref</div>
           <div className="font-mono text-white">NOC-3160</div>
-          <div className="pt-2 text-[#7C86AC]">480 Cells · 160 Sites · 48h</div>
+          <div className="pt-2 text-white/75">480 Cells · 160 Sites · 48h</div>
         </div>
       </aside>
 
