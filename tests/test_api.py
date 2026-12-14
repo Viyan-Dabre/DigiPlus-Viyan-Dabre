@@ -59,6 +59,8 @@ def test_handover_ref_contract_across_all_routes_and_errors(tmp_path: Path) -> N
         "/api/cells/MH1000-1",
         "/api/pipeline/stats",
         "/api/incidents?classification=planned",  # empty result
+        "/api/heatmap?search=NONEXISTENT",        # empty result
+        "/api/sleeping-cells?search=NONEXISTENT", # empty result
     ]
     for path in ok_routes:
         resp = client.get(path)
@@ -74,12 +76,54 @@ def test_handover_ref_contract_across_all_routes_and_errors(tmp_path: Path) -> N
         payload = resp.json()
         assert payload.get("handover_ref") == HANDOVER_REF, missing_path
 
-    # 422 validation error
-    resp_422 = client.get("/api/incidents?classification=bogus")
-    assert resp_422.status_code == 422
-    assert resp_422.json().get("handover_ref") == HANDOVER_REF
+    # 405 Method Not Allowed
+    resp_405 = client.post("/api/summary")
+    assert resp_405.status_code == 405
+    assert resp_405.json().get("handover_ref") == HANDOVER_REF
+
+    # 422 validation errors (invalid enum + invalid timestamp)
+    for bad_query in [
+        "/api/incidents?classification=bogus",
+        "/api/traffic?start=not-a-timestamp",
+        "/api/incidents?end=invalid-date",
+    ]:
+        resp_422 = client.get(bad_query)
+        assert resp_422.status_code == 422, bad_query
+        assert resp_422.json().get("handover_ref") == HANDOVER_REF
 
     # Disabled default OpenAPI JSON endpoint returns 404 WITH handover_ref
     resp_docs = client.get("/openapi.json")
     assert resp_docs.status_code == 404
     assert resp_docs.json().get("handover_ref") == HANDOVER_REF
+
+
+def test_500_internal_error_enforces_handover_ref_without_leaking_paths(tmp_path: Path) -> None:
+    db_path = _build_sample_db(tmp_path)
+    app = create_app(db_path=db_path, auto_run_if_missing=False)
+
+    @app.get("/api/test-boom")
+    def boom():
+        raise RuntimeError("C:\\secret\\internal\\path\\leak.db failed")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/api/test-boom")
+    assert resp.status_code == 500
+    body = resp.json()
+    assert body.get("handover_ref") == HANDOVER_REF
+    assert "C:\\secret" not in str(body)
+    assert "details" not in body.get("error", {})
+
+
+def test_missing_database_returns_clean_503_with_handover_ref(tmp_path: Path) -> None:
+    missing_db = tmp_path / "does_not_exist.db"
+    app = create_app(db_path=missing_db, auto_run_if_missing=False)
+    client = TestClient(app)
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["handover_ref"] == HANDOVER_REF
+    assert health.json()["data"]["database_ready"] is False
+
+    summary = client.get("/api/summary")
+    assert summary.status_code == 503
+    assert summary.json()["handover_ref"] == HANDOVER_REF

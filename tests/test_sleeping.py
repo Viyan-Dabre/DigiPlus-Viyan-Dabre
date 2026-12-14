@@ -107,3 +107,26 @@ def test_missing_interval_splits_sleeping_run() -> None:
         "C1-1", "C1", "ALPHA", "CL-01", obs, [], SleepingCellConfig()
     )
     assert suspect is None
+
+
+def test_maintenance_window_interrupting_silent_run_splits_below_threshold() -> None:
+    day1 = {s: 30_000_000 for s in range(288)}
+    # 9 consecutive silent slots (350..358), but slot 354 falls inside maintenance -> two runs of 4 (< 6)
+    day2 = {s: 0 for s in range(350, 359)}
+    obs = _build_two_day_obs(day1, day2)
+    base = parse_utc_timestamp("2026-12-07T00:00:00Z")
+    maint = [
+        MaintenanceWindow(
+            ticket="CHG-MID",
+            site_id="C1",
+            activity="Patch",
+            start_utc_epoch=base + 354 * INTERVAL_SECONDS,
+            end_utc_epoch=base + 355 * INTERVAL_SECONDS,
+            start_ist="x",
+            end_ist="y",
+        )
+    ]
+    suspect = detect_sleeping_cell(
+        "C1-1", "C1", "ALPHA", "CL-01", obs, maint, SleepingCellConfig()
+    )
+    assert suspect is None

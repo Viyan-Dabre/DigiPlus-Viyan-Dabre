@@ -40,6 +40,29 @@ def test_counter_restart_uses_current_counter_and_counts_reset() -> None:
     assert state.total_bytes == 52_345
 
 
+def test_multiple_consecutive_counter_resets() -> None:
+    state = CellTrafficState()
+    state.process(100_000)
+    v1, _, r1 = state.process(20_000)   # reset 1 -> +20,000
+    v2, _, r2 = state.process(5_000)    # reset 2 -> +5,000
+    v3, _, r3 = state.process(15_000)   # normal -> +10,000
+    assert (v1, r1) == (20_000, True)
+    assert (v2, r2) == (5_000, True)
+    assert (v3, r3) == (10_000, False)
+    assert state.counter_resets == 2
+    assert state.total_bytes == 35_000
+
+
+def test_counter_reset_after_missing_interval() -> None:
+    state = CellTrafficState()
+    state.process(500_000)
+    # Missing interval(s) before counter restarts at 80_000
+    vol, has_prev, is_reset = state.process(80_000)
+    assert (vol, has_prev, is_reset) == (80_000, True, True)
+    assert state.counter_resets == 1
+    assert state.total_bytes == 80_000
+
+
 def test_missing_reading_preserves_previous_valid_counter() -> None:
     # Missing 00:05 reading between 00:00 (counter=100) and 00:10 (counter=350)
     # must compute 350 - 100 = 250 without treating missing as 0.

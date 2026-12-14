@@ -111,13 +111,24 @@ def test_ist_to_utc_across_midnight_and_maintenance_containment() -> None:
                 start_ist="2026-12-08 01:00",
                 end_ist="2026-12-08 03:00",
             )
-        ]
+        ],
+        "S2": [
+            MaintenanceWindow(
+                ticket="CHG-101",
+                site_id="S2",
+                activity="Fibre re-route",
+                start_utc_epoch=start_utc,
+                end_utc_epoch=end_utc,
+                start_ist="2026-12-08 01:00",
+                end_ist="2026-12-08 03:00",
+            )
+        ],
     }
     outages = [
-        # Fully contained -> planned
-        CellOutagePeriod("S1-1", "S1", "CL-01", "ALPHA", _ep("2026-12-07T19:30:00Z"), _ep("2026-12-07T20:00:00Z"), 6),
-        # Partial overlap (ends 21:40 > 21:30) -> unplanned
-        CellOutagePeriod("S1-2", "S1", "CL-01", "ALPHA", _ep("2026-12-07T21:15:00Z"), _ep("2026-12-07T21:40:00Z"), 5),
+        # Exact boundary match on S1 -> planned
+        CellOutagePeriod("S1-1", "S1", "CL-01", "ALPHA", _ep("2026-12-07T19:30:00Z"), _ep("2026-12-07T21:30:00Z"), 24),
+        # Partial overlap on S2 (ends 21:40 > 21:30) -> unplanned
+        CellOutagePeriod("S2-1", "S2", "CL-01", "ALPHA", _ep("2026-12-07T21:15:00Z"), _ep("2026-12-07T21:40:00Z"), 5),
     ]
     incidents = merge_site_incidents(outages, maint)
     assert len(incidents) == 2
@@ -125,3 +136,17 @@ def test_ist_to_utc_across_midnight_and_maintenance_containment() -> None:
     assert incidents[0].maintenance_ticket == "CHG-100"
     assert incidents[1].classification == "unplanned"
     assert "partially overlaps" in incidents[1].classification_reason.lower()
+
+
+def test_incident_crossing_utc_midnight() -> None:
+    det = CellOutageDetector("S3-1", "S3", "CL-02", "BRAVO")
+    det.process(_ep("2026-12-07T23:55:00Z"), 0)
+    det.process(_ep("2026-12-08T00:00:00Z"), 0)
+    det.process(_ep("2026-12-08T00:05:00Z"), 0)
+    det.finalize()
+
+    incidents = merge_site_incidents(det.qualifying_outages, {})
+    assert len(incidents) == 1
+    assert format_utc_timestamp(incidents[0].start_epoch) == "2026-12-07T23:55:00Z"
+    assert format_utc_timestamp(incidents[0].end_epoch) == "2026-12-08T00:10:00Z"
+    assert incidents[0].duration_minutes == 15
