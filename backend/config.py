@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -9,7 +10,23 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 OUTPUT_DIR = BASE_DIR / "output"
+DEPLOYMENT_DIR = BASE_DIR / "deployment"
 DEFAULT_DB_PATH = OUTPUT_DIR / "signalshift.db"
+DEPLOYMENT_DB_PATH = DEPLOYMENT_DIR / "dashboard.db"
+FRONTEND_DIST_DIR = Path(
+    os.getenv("FRONTEND_DIST_DIR", str(BASE_DIR / "frontend" / "dist"))
+)
+
+
+def resolve_db_path(app_env: str | None = None) -> Path:
+    """Resolve analytics SQLite path based on SIGNALSHIFT_DB_PATH and APP_ENV."""
+    override = os.getenv("SIGNALSHIFT_DB_PATH", "").strip()
+    if override:
+        return Path(override)
+    env = (app_env or os.getenv("APP_ENV", "development")).strip().lower()
+    if env == "production":
+        return DEPLOYMENT_DB_PATH
+    return DEFAULT_DB_PATH
 
 CELLS_CSV = DATA_DIR / "cells.csv"
 MAINTENANCE_CSV = DATA_DIR / "maintenance.csv"

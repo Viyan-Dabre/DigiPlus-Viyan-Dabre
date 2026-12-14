@@ -99,7 +99,11 @@ def test_handover_ref_contract_across_all_routes_and_errors(tmp_path: Path) -> N
 
 def test_500_internal_error_enforces_handover_ref_without_leaking_paths(tmp_path: Path) -> None:
     db_path = _build_sample_db(tmp_path)
-    app = create_app(db_path=db_path, auto_run_if_missing=False)
+    app = create_app(
+        db_path=db_path,
+        auto_run_if_missing=False,
+        frontend_dist=tmp_path / "no_dist",
+    )
 
     @app.get("/api/test-boom")
     def boom():
@@ -127,3 +131,62 @@ def test_missing_database_returns_clean_503_with_handover_ref(tmp_path: Path) ->
     summary = client.get("/api/summary")
     assert summary.status_code == 503
     assert summary.json()["handover_ref"] == HANDOVER_REF
+
+
+def test_production_mode_spa_serving_and_health_contract(tmp_path: Path) -> None:
+    db_path = _build_sample_db(tmp_path)
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html><body>SignalShift SPA</body></html>", encoding="utf-8")
+    (dist_dir / "assets" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+    (dist_dir / "secret.db").write_text("not-served", encoding="utf-8")
+
+    prod_app = create_app(
+        db_path=db_path,
+        auto_run_if_missing=False,
+        frontend_dist=dist_dir,
+        app_env="production",
+    )
+    client = TestClient(prod_app)
+
+    # Health check returns 200 when DB is valid
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["handover_ref"] == HANDOVER_REF
+    assert h.json()["data"]["database_ready"] is True
+
+    # Root and SPA refresh routes serve index.html
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "SignalShift SPA" in root.text
+
+    spa_route = client.get("/incident-explorer")
+    assert spa_route.status_code == 200
+    assert "SignalShift SPA" in spa_route.text
+
+    # Asset serving works
+    js = client.get("/assets/app.js")
+    assert js.status_code == 200
+    assert "console.log" in js.text
+
+    # Unknown API routes NEVER return index.html -> JSON 404 with handover_ref
+    api_404 = client.get("/api/does-not-exist")
+    assert api_404.status_code == 404
+    assert api_404.json()["handover_ref"] == HANDOVER_REF
+
+    # Blocked extensions (.db) are not exposed
+    db_404 = client.get("/secret.db")
+    assert db_404.status_code == 404
+    assert db_404.json()["handover_ref"] == HANDOVER_REF
+
+    # Missing DB in production returns 503 on /api/health with handover_ref
+    prod_missing = create_app(
+        db_path=tmp_path / "missing_prod.db",
+        auto_run_if_missing=False,
+        frontend_dist=dist_dir,
+        app_env="production",
+    )
+    c_missing = TestClient(prod_missing)
+    h_fail = c_missing.get("/api/health")
+    assert h_fail.status_code == 503
+    assert h_fail.json()["handover_ref"] == HANDOVER_REF

@@ -29,12 +29,13 @@ HEATMAP_LEGEND = [
 
 def _db_conn(request: Request) -> sqlite3.Connection:
     db_path: Path = request.app.state.db_path
+    is_prod: bool = bool(getattr(request.app.state, "is_production", False))
     if not db_path.exists():
         raise HTTPException(
             status_code=503,
-            detail="Processed analytics database not found. Run `python -m backend.pipeline` first.",
+            detail="Analytics database is unavailable.",
         )
-    return get_connection(db_path)
+    return get_connection(db_path, read_only=is_prod)
 
 
 def _deserialize_incident(row: sqlite3.Row) -> dict:
@@ -92,11 +93,39 @@ def _deserialize_sleeping(row: sqlite3.Row) -> dict:
 @router.get("/health")
 def get_health(request: Request):
     db_path: Path = request.app.state.db_path
-    db_ready = db_path.exists()
+    is_prod: bool = bool(getattr(request.app.state, "is_production", False))
+    env_name: str = getattr(request.app.state, "app_env", "development")
+
+    db_ready = False
+    if db_path.exists():
+        try:
+            conn = get_connection(db_path, read_only=is_prod)
+            try:
+                for tbl in (
+                    "summary_kv",
+                    "cells",
+                    "traffic_series",
+                    "incidents",
+                    "sleeping_cells",
+                ):
+                    conn.execute(f"SELECT 1 FROM {tbl} LIMIT 1").fetchone()
+                db_ready = True
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            db_ready = False
+
+    if is_prod and not db_ready:
+        raise HTTPException(
+            status_code=503,
+            detail="Production analytics snapshot is unavailable.",
+        )
+
     return api_envelope(
         {
             "status": "ok" if db_ready else "degraded",
             "service": "SignalShift",
+            "environment": env_name,
             "database_ready": db_ready,
         }
     )

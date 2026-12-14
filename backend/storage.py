@@ -150,9 +150,16 @@ def init_analytics_db(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def get_connection(db_path: Path) -> sqlite3.Connection:
-    """Open a read-only/query connection to the processed SQLite database."""
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+def get_connection(db_path: Path, read_only: bool = False) -> sqlite3.Connection:
+    """Open a query connection to the processed SQLite database."""
+    if read_only:
+        conn = sqlite3.connect(
+            f"file:{db_path.resolve()}?mode=ro",
+            uri=True,
+            check_same_thread=False,
+        )
+    else:
+        conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
