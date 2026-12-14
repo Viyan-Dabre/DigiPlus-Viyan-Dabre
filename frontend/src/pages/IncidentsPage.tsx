@@ -1,0 +1,415 @@
+import React, { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
+import { api } from "../services/api";
+import type { Incident, TimezoneMode } from "../types/api";
+import { formatTimestamp } from "../utils/format";
+
+interface IncidentsPageProps {
+  timezone: TimezoneMode;
+  vendors: string[];
+  clusters: string[];
+}
+
+export const IncidentsPage: React.FC<IncidentsPageProps> = ({
+  timezone,
+  vendors,
+  clusters,
+}) => {
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [totals, setTotals] = useState({ all: 0, planned: 0, unplanned: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [classification, setClassification] = useState<"all" | "unplanned" | "planned">("all");
+  const [vendor, setVendor] = useState("ALL");
+  const [cluster, setCluster] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"start_epoch" | "duration_minutes">("start_epoch");
+  const [order, setOrder] = useState<"asc" | "desc">("asc");
+  const [selected, setSelected] = useState<Incident | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    api
+      .getIncidents({
+        classification,
+        vendor,
+        cluster,
+        search: search.trim(),
+        sort_by: sortBy,
+        order,
+      })
+      .then((res) => {
+        if (!active) return;
+        setIncidents(res.incidents);
+        setTotals(res.totals);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load incidents");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [classification, vendor, cluster, search, sortBy, order]);
+
+  const toggleSort = (col: "start_epoch" | "duration_minutes") => {
+    if (sortBy === col) {
+      setOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(col);
+      setOrder(col === "duration_minutes" ? "desc" : "asc");
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Filter Controls */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by site ID, cell ID, incident, or ticket..."
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+          {(
+            [
+              { id: "all", label: `All (${totals.all})` },
+              { id: "unplanned", label: `Unplanned (${totals.unplanned})` },
+              { id: "planned", label: `Planned (${totals.planned})` },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setClassification(item.id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                classification === item.id
+                  ? "bg-white text-blue-700 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="Filter by vendor"
+          value={vendor}
+          onChange={(e) => setVendor(e.target.value)}
+          className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700"
+        >
+          <option value="ALL">All Vendors</option>
+          {vendors.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by cluster"
+          value={cluster}
+          onChange={(e) => setCluster(e.target.value)}
+          className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700"
+        >
+          <option value="ALL">All Clusters</option>
+          {clusters.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm">
+          {error}
+        </div>
+      )}
+
+      {/* Main Table + Detail Drawer */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div
+          className={`${
+            selected ? "lg:col-span-2" : "lg:col-span-3"
+          } bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden`}
+        >
+          <div
+            className="overflow-x-auto max-h-[640px]"
+            role="region"
+            aria-label="Merged site incidents"
+            tabIndex={0}
+          >
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-semibold">
+                    Incident ID
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-semibold">
+                    Site
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-semibold">
+                    Class
+                  </th>
+                  <th
+                    scope="col"
+                    aria-sort={
+                      sortBy === "start_epoch"
+                        ? order === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : undefined
+                    }
+                    className="p-0 font-semibold"
+                  >
+                    <button
+                      type="button"
+                      aria-description="Sortable"
+                      onClick={() => toggleSort("start_epoch")}
+                      className="w-full px-4 py-3 flex items-center gap-1 text-left hover:bg-slate-100"
+                    >
+                      <span>Start ({timezone})</span>
+                      {sortBy === "start_epoch" &&
+                        (order === "asc" ? (
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        ))}
+                    </button>
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-semibold">
+                    End ({timezone})
+                  </th>
+                  <th
+                    scope="col"
+                    aria-sort={
+                      sortBy === "duration_minutes"
+                        ? order === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : undefined
+                    }
+                    className="p-0 font-semibold"
+                  >
+                    <button
+                      type="button"
+                      aria-description="Sortable"
+                      onClick={() => toggleSort("duration_minutes")}
+                      className="w-full px-4 py-3 flex items-center justify-end gap-1 hover:bg-slate-100"
+                    >
+                      <span>Duration</span>
+                      {sortBy === "duration_minutes" &&
+                        (order === "asc" ? (
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        ))}
+                    </button>
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-semibold">
+                    Affected Cells
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-semibold">
+                    Ticket
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                      Loading incidents...
+                    </td>
+                  </tr>
+                ) : incidents.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                      No incidents match the active filters.
+                    </td>
+                  </tr>
+                ) : (
+                  incidents.map((inc) => {
+                    const isSelected = selected?.incident_id === inc.incident_id;
+                    return (
+                      <tr
+                        key={inc.incident_id}
+                        onClick={() => setSelected(inc)}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected
+                            ? "bg-blue-50/70"
+                            : "hover:bg-slate-50"
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                          {inc.incident_id}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{inc.site_id}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {inc.vendor} · {inc.cluster}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize ${
+                              inc.classification === "planned"
+                                ? "bg-blue-100 text-blue-800"
+                                : "bg-red-100 text-red-800"
+                            }`}
+                          >
+                            {inc.classification}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-slate-700">
+                          {formatTimestamp(inc.start_utc, inc.start_ist, timezone)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-slate-700">
+                          {formatTimestamp(inc.end_utc, inc.end_ist, timezone)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-slate-900">
+                          {inc.duration_minutes} min
+                        </td>
+                        <td className="px-4 py-3 font-mono text-slate-700">
+                          {inc.affected_cells.join(", ")}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-slate-600">
+                          {inc.maintenance_ticket ?? "—"}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Selected Incident Detail Panel */}
+        {selected && (
+          <aside className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4 h-fit">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-base text-slate-900">
+                    {selected.incident_id}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${
+                      selected.classification === "planned"
+                        ? "bg-blue-100 text-blue-800"
+                        : "bg-red-100 text-red-800"
+                    }`}
+                  >
+                    {selected.classification}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Site {selected.site_id} · {selected.vendor} · {selected.cluster}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                aria-label="Close incident details"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-1.5 border border-slate-100">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Start ({timezone})</span>
+                <span className="font-medium text-slate-900">
+                  {formatTimestamp(selected.start_utc, selected.start_ist, timezone)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">End ({timezone})</span>
+                <span className="font-medium text-slate-900">
+                  {formatTimestamp(selected.end_utc, selected.end_ist, timezone)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Merged Duration</span>
+                <span className="font-semibold text-slate-900">
+                  {selected.duration_minutes} minutes
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Maintenance Ticket</span>
+                <span className="font-mono font-medium text-slate-900">
+                  {selected.maintenance_ticket ?? "None"}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Classification Explanation
+              </h4>
+              <p className="text-xs text-slate-700 leading-relaxed bg-blue-50/50 border border-blue-100 rounded-lg p-3">
+                {selected.classification_reason}
+              </p>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Affected Cells ({selected.affected_cell_count})
+              </h4>
+              <div className="flex flex-wrap gap-1.5">
+                {selected.affected_cells.map((cid) => (
+                  <span
+                    key={cid}
+                    className="px-2 py-1 rounded bg-slate-100 text-slate-800 font-mono text-xs"
+                  >
+                    {cid}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Underlying Cell Outage Evidence ({selected.evidence.length} runs)
+              </h4>
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {selected.evidence.map((ev, i) => (
+                  <div
+                    key={`${ev.cell_id}-${i}`}
+                    className="text-xs border border-slate-200 rounded-lg p-2.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between font-mono font-semibold text-slate-900">
+                      <span>{ev.cell_id}</span>
+                      <span className="text-slate-600 font-sans">
+                        {ev.duration_minutes}m ({ev.down_intervals} intervals)
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {formatTimestamp(ev.start_utc, ev.start_ist, timezone)} →{" "}
+                      {formatTimestamp(ev.end_utc, ev.end_ist, timezone)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+};

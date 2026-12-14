@@ -1,0 +1,387 @@
+import React from "react";
+import {
+  Activity,
+  AlertOctagon,
+  CalendarClock,
+  CheckCircle2,
+  Database,
+  Gauge,
+  Moon,
+  Wrench,
+} from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { MetricCard } from "../components/MetricCard";
+import type {
+  NavPage,
+  SummaryResponse,
+  TimezoneMode,
+  TrafficPoint,
+} from "../types/api";
+import { formatBytes, formatNumber, formatTimestamp } from "../utils/format";
+
+interface OverviewPageProps {
+  summaryData: SummaryResponse;
+  trafficSeries: TrafficPoint[];
+  timezone: TimezoneMode;
+  onNavigate: (page: NavPage) => void;
+}
+
+export const OverviewPage: React.FC<OverviewPageProps> = ({
+  summaryData,
+  trafficSeries,
+  timezone,
+  onNavigate,
+}) => {
+  const {
+    summary,
+    longest_unplanned_incidents,
+    sleeping_summary,
+    vendor_breakdown,
+  } = summaryData;
+
+  const chartData = trafficSeries.map((pt) => ({
+    ...pt,
+    label: formatTimestamp(pt.ts_utc, pt.ts_ist, timezone, true),
+    fullTs: formatTimestamp(pt.ts_utc, pt.ts_ist, timezone, false),
+  }));
+
+  const incidentBreakdown = [
+    {
+      name: "Unplanned",
+      count: summary.unplanned_incidents,
+      fill: "#dc2626",
+    },
+    {
+      name: "Planned",
+      count: summary.planned_incidents,
+      fill: "#2563eb",
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Top 6 Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-4">
+        <MetricCard
+          title="Downlink Traffic"
+          value={`${formatNumber(summary.total_traffic_gb)} GB`}
+          subtitle={`${formatNumber(summary.total_traffic_bytes)} bytes`}
+          icon={Activity}
+          tone="default"
+        />
+        <MetricCard
+          title="Unplanned Incidents"
+          value={String(summary.unplanned_incidents)}
+          subtitle={
+            summary.longest_unplanned_incident
+              ? `Longest: ${summary.longest_unplanned_incident.site_id} (${summary.longest_unplanned_incident.duration_minutes}m)`
+              : "No unplanned outages"
+          }
+          icon={AlertOctagon}
+          tone="danger"
+        />
+        <MetricCard
+          title="Planned Incidents"
+          value={String(summary.planned_incidents)}
+          subtitle="Fully inside maintenance"
+          icon={Wrench}
+          tone="info"
+        />
+        <MetricCard
+          title="Sleeping Suspects"
+          value={String(summary.sleeping_cell_count)}
+          subtitle="Healthy but silent cells"
+          icon={Moon}
+          tone="warning"
+        />
+        <MetricCard
+          title="Mean PRB Util"
+          value={`${summary.mean_prb_pct.toFixed(2)}%`}
+          subtitle="Normalized across 3 vendors"
+          icon={Gauge}
+          tone="default"
+        />
+        <MetricCard
+          title="Data Completeness"
+          value={`${summary.data_completeness_pct.toFixed(2)}%`}
+          subtitle={`${formatNumber(summary.unexpected_missing_readings)} missing active`}
+          icon={CheckCircle2}
+          tone="success"
+        />
+      </div>
+
+      {/* Main 48h Traffic Chart + Incident Breakdown */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <section className="xl:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                48-Hour Network Downlink Traffic (5-Minute Intervals)
+              </h3>
+              <p className="text-xs text-slate-500">
+                {formatTimestamp(
+                  summary.observation_start_utc,
+                  summary.observation_start_ist,
+                  timezone
+                )}{" "}
+                to{" "}
+                {formatTimestamp(
+                  summary.observation_end_utc,
+                  summary.observation_end_ist,
+                  timezone
+                )}
+              </p>
+            </div>
+            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+              {summary.total_slots} intervals ({timezone})
+            </span>
+          </div>
+
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData}>
+                <defs>
+                  <linearGradient id="trafficFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  minTickGap={40}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  tickFormatter={(v) => `${v} GB`}
+                  width={60}
+                />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const p = payload[0].payload as TrafficPoint & {
+                      fullTs: string;
+                    };
+                    return (
+                      <div className="bg-slate-900 text-white text-xs rounded-lg p-3 shadow-lg border border-slate-700 space-y-1">
+                        <div className="font-semibold text-slate-100">
+                          {p.fullTs}
+                        </div>
+                        <div>Traffic: {p.gb.toFixed(2)} GB</div>
+                        <div>
+                          Mean PRB:{" "}
+                          {p.mean_prb !== null ? `${p.mean_prb.toFixed(2)}%` : "—"}
+                        </div>
+                        <div>
+                          Active cells: {p.active_cells} · Down: {p.down_cells}
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="gb"
+                  stroke="#2563eb"
+                  strokeWidth={2}
+                  fill="url(#trafficFill)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        {/* Incident Breakdown & Network Health Summary */}
+        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Incident Classification Breakdown
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {summary.total_incidents} merged site-level incidents
+            </p>
+            <div className="h-44 w-full mt-3">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={incidentBreakdown} layout="vertical" margin={{ left: 12, right: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                  <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 12, fill: "#334155" }} width={80} />
+                  <Tooltip
+                    formatter={(value) => [`${value} incidents`, "Count"]}
+                  />
+                  <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={28}>
+                    {incidentBreakdown.map((entry) => (
+                      <Cell key={entry.name} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-4 space-y-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-slate-800">
+              <Database className="h-4 w-4 text-blue-600" />
+              <span>Network Inventory & Completeness</span>
+            </div>
+            <div className="grid grid-cols-2 gap-y-1.5 text-slate-600">
+              <span>Active / Total Cells</span>
+              <span className="text-right font-medium text-slate-900">
+                {summary.total_cells - summary.decommissioned_cells} / {summary.total_cells}
+              </span>
+              <span>Total Sites</span>
+              <span className="text-right font-medium text-slate-900">
+                {summary.total_sites}
+              </span>
+              <span>Decommissioned Cells</span>
+              <span className="text-right font-medium text-slate-900">
+                {summary.decommissioned_cells} ({formatNumber(summary.expected_retired_intervals)} retired slots)
+              </span>
+              <span>Expected Active Readings</span>
+              <span className="text-right font-medium text-slate-900">
+                {formatNumber(summary.expected_active_readings)}
+              </span>
+              <span>Actual Active Readings</span>
+              <span className="text-right font-medium text-slate-900">
+                {formatNumber(summary.actual_active_readings)}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+              {vendor_breakdown.map((vb) => (
+                <span
+                  key={vb.vendor}
+                  className="px-2 py-1 rounded bg-slate-100 text-slate-700 font-medium"
+                >
+                  {vb.vendor}: {vb.cell_count} cells · {formatNumber(vb.total_gb)} GB
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Bottom Tables: Longest Unplanned Incidents & Sleeping-Cell Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-red-600" />
+              <h3 className="text-sm font-semibold text-slate-900">
+                Longest Unplanned Incidents
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("incidents")}
+              className="text-xs font-medium text-blue-700 hover:underline"
+            >
+              View all incidents
+            </button>
+          </div>
+          <div className="overflow-x-auto" role="region" aria-label="Longest unplanned incidents" tabIndex={0}>
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-3 font-semibold">Incident</th>
+                  <th className="py-2 pr-3 font-semibold">Site</th>
+                  <th className="py-2 pr-3 font-semibold">Vendor</th>
+                  <th className="py-2 pr-3 font-semibold">Start ({timezone})</th>
+                  <th className="py-2 pr-3 font-semibold text-right">Duration</th>
+                  <th className="py-2 font-semibold text-right">Cells</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {longest_unplanned_incidents.map((inc) => (
+                  <tr key={inc.incident_id} className="hover:bg-slate-50">
+                    <td className="py-2 pr-3 font-mono font-medium text-slate-900">
+                      {inc.incident_id}
+                    </td>
+                    <td className="py-2 pr-3 font-medium text-slate-800">
+                      {inc.site_id}
+                    </td>
+                    <td className="py-2 pr-3 text-slate-600">{inc.vendor}</td>
+                    <td className="py-2 pr-3 text-slate-600 whitespace-nowrap">
+                      {formatTimestamp(inc.start_utc, inc.start_ist, timezone, true)}
+                    </td>
+                    <td className="py-2 pr-3 text-right font-semibold text-red-700">
+                      {inc.duration_minutes} min
+                    </td>
+                    <td className="py-2 text-right text-slate-700">
+                      {inc.affected_cell_count}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Moon className="h-4 w-4 text-amber-600" />
+              <h3 className="text-sm font-semibold text-slate-900">
+                Sleeping-Cell Suspects Summary
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("sleeping")}
+              className="text-xs font-medium text-blue-700 hover:underline"
+            >
+              Inspect evidence
+            </button>
+          </div>
+          <div className="overflow-x-auto" role="region" aria-label="Sleeping-cell suspects summary" tabIndex={0}>
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-3 font-semibold">Cell ID</th>
+                  <th className="py-2 pr-3 font-semibold">Vendor</th>
+                  <th className="py-2 pr-3 font-semibold">Window ({timezone})</th>
+                  <th className="py-2 pr-3 font-semibold text-right">Silent</th>
+                  <th className="py-2 pr-3 font-semibold text-right">Yesterday</th>
+                  <th className="py-2 font-semibold text-right">Drop</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sleeping_summary.map((sc) => (
+                  <tr key={sc.cell_id} className="hover:bg-slate-50">
+                    <td className="py-2 pr-3 font-mono font-semibold text-slate-900">
+                      {sc.cell_id}
+                    </td>
+                    <td className="py-2 pr-3 text-slate-600">{sc.vendor}</td>
+                    <td className="py-2 pr-3 text-slate-600 whitespace-nowrap">
+                      {formatTimestamp(sc.start_utc, sc.start_ist, timezone, true)}
+                    </td>
+                    <td className="py-2 pr-3 text-right font-medium text-amber-700">
+                      {sc.silent_duration_minutes} min
+                    </td>
+                    <td className="py-2 pr-3 text-right text-slate-700">
+                      {formatBytes(sc.previous_day_bytes)}
+                    </td>
+                    <td className="py-2 text-right font-semibold text-red-700">
+                      -{sc.traffic_reduction_pct.toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};

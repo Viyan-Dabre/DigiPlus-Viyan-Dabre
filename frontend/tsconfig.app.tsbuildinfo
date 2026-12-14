@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/layout.tsx","./src/components/metriccard.tsx","./src/pages/diagnosticspage.tsx","./src/pages/heatmappage.tsx","./src/pages/incidentspage.tsx","./src/pages/overviewpage.tsx","./src/pages/sleepingcellspage.tsx","./src/services/api.ts","./src/types/api.ts","./src/utils/format.ts"],"version":"5.6.3"}
