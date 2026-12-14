@@ -231,6 +231,38 @@ python -m backend.apply_change --late-file data/kpi_late.csv --min-down-interval
 
 ---
 
+## Deployment (Single-Service Render & Docker)
+
+### Architecture
+- SignalShift deploys as a single Render Docker web service (`render.yaml`) using a multi-stage `Dockerfile`:
+  - **Stage 1 (`node:22-alpine`)**: Runs `npm ci` and `npm run build` in `frontend/` to produce `frontend/dist`.
+  - **Stage 2 (`python:3.12-slim`)**: Installs `requirements.txt`, copies `backend/`, `deployment/dashboard.db`, and `frontend/dist`, and serves both `/api/*` and the compiled React SPA through FastAPI + Uvicorn on `0.0.0.0:${PORT:-10000}`.
+
+### Hosted Read-Only Demo vs Local Pipeline Processing
+- **Local Development**: Reads raw CSVs (`data/kpi_5min.csv`, `data/kpi_late.csv`, `data/cells.csv`, `data/maintenance.csv`), executes the multiprocessing streaming pipeline and incremental updates, and writes full working state (including `clean_readings`) to `output/signalshift.db`.
+- **Hosted Production (`APP_ENV=production`)**: Runs without raw CSVs or pipeline execution on startup, opening the compact, sanitized, read-only snapshot (`SIGNALSHIFT_DB_PATH=/app/deployment/dashboard.db`) via SQLite `?mode=ro` URI mode.
+
+### Regenerating the Sanitized Deployment Snapshot
+After running the baseline pipeline and change request locally, regenerate `deployment/dashboard.db` (strips `clean_readings`, `cell_down_runs`, raw CSVs, and local paths, then `VACUUM`s):
+
+```bash
+python scripts/create_deployment_snapshot.py
+```
+
+### Local Docker Build & Run
+
+```bash
+docker build -t signalshift .
+docker run --rm -p 10000:10000 -e PORT=10000 signalshift
+```
+
+### Production Environment Variables
+- `APP_ENV=production` (enables read-only SQLite mode, disables startup CSV processing, restricts CORS, and enforces strict `/api/health` 503 if the snapshot is unavailable)
+- `SIGNALSHIFT_DB_PATH=/app/deployment/dashboard.db`
+- `PORT` (injected dynamically by Render, defaults to `10000`)
+
+---
+
 ## Testing & Independent Verification Instructions
 
 Run the automated Pytest suite (unit tests for R1–R7, sleeping cells, worker failure propagation, multi-worker parity, and API `handover_ref` contract):

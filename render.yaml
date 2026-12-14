@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: signalshift-noc
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SIGNALSHIFT_DB_PATH
+        value: /app/deployment/dashboard.db
