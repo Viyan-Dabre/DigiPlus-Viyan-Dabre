@@ -201,6 +201,33 @@ Every JSON response returned by the FastAPI backend—including success payloads
 - `GET /api/sleeping-cells` (supports `vendor`, `cluster`, `search`)
 - `GET /api/cells/{cell_id}`
 - `GET /api/pipeline/stats`
+- `GET /api/change-request`
+
+---
+
+## Official Change Request (Incremental Backfill & 3-Interval Incident Rule)
+
+### Why Persistent Deduplicated State Is Required
+- The baseline pipeline persists all deduplicated winning rows in `clean_readings` (`PRIMARY KEY (cell_id, ts_epoch)`) and per-cell down runs in `cell_down_runs` inside `output/signalshift.db`, alongside immutable `baseline_summary` and `baseline_answers` (`A1–A5`) snapshots.
+- **One-Time Migration Note**: Databases generated prior to this change lacked `clean_readings` and `cell_down_runs`; running `python -m backend.pipeline --workers 4` once initializes the persistent baseline state. After that, incremental corrections never re-read `data/kpi_5min.csv`.
+
+### Incremental Processing Rules
+- **Beyond-Watermark Backfill**: `data/kpi_late.csv` (`91` rows across `31` cells and `12` sites) is streamed row-by-row inside a SQLite transaction without applying the 2-hour arrival watermark limit.
+- **Highest `ingest_seq` Replacement (R1)**: Each `(cell_id, ts_epoch)` is inserted if missing (`66` new readings) or replaced only when `new_ingest_seq > existing_ingest_seq` (`25` replacements); lower or equal `ingest_seq` values are ignored.
+- **Traffic Contribution Recalculation**: Only the `31` affected cells are recomputed chronologically from `clean_readings` (preserving counter resets and missing intervals). Network totals update via `revised_total_bytes = original_total_bytes - sum(old_affected) + sum(new_affected)`, yielding **`74,467.67 GB`** (`74,467,670,849,361 bytes`, `+1,124,910,550 bytes`).
+- **Three-Interval Incident Rule**: `min_down_intervals=3` is applied across all `480` cells' down runs (`cell_down_runs` for unaffected cells + recomputed runs for affected cells) *before* site-level interval merging and IST-to-UTC maintenance classification, yielding **`25` merged incidents** (`6` planned, **`19` unplanned**).
+- **Idempotency**: Re-running the same late file finds `new_ingest_seq <= existing_ingest_seq` for all rows (`0` inserted, `0` replaced, `91` ignored) and preserves identical revised totals.
+
+### Executing & Reproducing Original vs Revised Results
+
+```bash
+# 1. Reproduce baseline (A1-A5)
+python -m backend.pipeline --workers 4
+
+# 2. Apply incremental change request (A6-A7) without re-reading kpi_5min.csv
+python -m backend.apply_change --late-file data/kpi_late.csv --min-down-intervals 3
+# (Equivalent: python -m backend.pipeline --apply-late data/kpi_late.csv --min-down-intervals 3)
+```
 
 ---
 
@@ -226,5 +253,5 @@ python scripts/verify_results.py
 ## Assumptions, Limitations & Deliberately Excluded Features
 
 - **Assumptions**: All 480 cells share a uniform 5-minute UTC reporting grid spanning 48 hours (`576` intervals); counter restarts never exceed the counter's value before reset within a single missing-interval span.
-- **Limitations**: `A6` and `A7` (post-change-request traffic and unplanned incident counts) remain `null` (`pending`) until the future change request specification is provided. Live headless browser automation was not executed because neither Chrome remote debugging nor Playwright Chromium is installed in this environment; all API endpoints, Vite proxy routes, and the production TypeScript/Vite build were verified directly.
+- **Limitations**: Live headless browser automation was not executed because neither Chrome remote debugging nor Playwright Chromium is installed in this environment; all API endpoints, Vite proxy routes, and the production TypeScript/Vite build were verified directly.
 - **Deliberately Excluded**: User authentication/login screens, Kafka/Redis/external databases, ML-based anomaly models (per transparent baseline requirement), and automated data mutation/re-ingestion UI triggers.
