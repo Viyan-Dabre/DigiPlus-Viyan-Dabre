@@ -1,6 +1,7 @@
 import type {
   AnswersResponse,
   ApiEnvelope,
+  CellDetailResponse,
   HeatmapResponse,
   Incident,
   PipelineStatsResponse,
@@ -93,4 +94,6 @@ export const api = {
     );
   },
   getPipelineStats: () => fetchApi<PipelineStatsResponse>("/api/pipeline/stats"),
+  getCellDetail: (cellId: string) =>
+    fetchApi<CellDetailResponse>(`/api/cells/${encodeURIComponent(cellId)}`),
 };

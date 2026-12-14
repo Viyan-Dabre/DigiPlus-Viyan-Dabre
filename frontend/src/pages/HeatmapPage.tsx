@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { api } from "../services/api";
-import type { HeatmapCellRow, HeatmapResponse, TimezoneMode } from "../types/api";
-import { formatTimestamp } from "../utils/format";
+import type {
+  CellDetailResponse,
+  HeatmapCellRow,
+  HeatmapResponse,
+  TimezoneMode,
+} from "../types/api";
+import { formatNumber, formatTimestamp } from "../utils/format";
 
 interface HeatmapPageProps {
   timezone: TimezoneMode;
@@ -49,6 +54,8 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
   const [scrollTop, setScrollTop] = useState(0);
   const [canvasWidth, setCanvasWidth] = useState(960);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const [selectedCell, setSelectedCell] = useState<CellDetailResponse | null>(null);
+  const [cellLoading, setCellLoading] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -327,10 +334,22 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
                     {cells
                       .slice(visibleRange.startIdx, visibleRange.endIdx)
                       .map((cell) => (
-                        <div
+                        <button
                           key={cell.cell_id}
+                          type="button"
+                          onClick={() => {
+                            setCellLoading(true);
+                            api
+                              .getCellDetail(cell.cell_id)
+                              .then(setSelectedCell)
+                              .finally(() => setCellLoading(false));
+                          }}
                           style={{ height: `${ROW_HEIGHT}px` }}
-                          className="px-2.5 flex items-center justify-between text-[10px] border-b border-slate-100 leading-none"
+                          className={`w-full px-2.5 flex items-center justify-between text-[10px] border-b border-slate-100 leading-none text-left hover:bg-blue-50 ${
+                            selectedCell?.cell.cell_id === cell.cell_id
+                              ? "bg-blue-50 text-blue-800"
+                              : ""
+                          }`}
                         >
                           <span className="font-mono font-medium text-slate-800 truncate">
                             {cell.cell_id}
@@ -338,7 +357,7 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
                           <span className="text-slate-400 text-[9px]">
                             {cell.vendor[0]}·{cell.cluster}
                           </span>
-                        </div>
+                        </button>
                       ))}
                   </div>
                 </div>
@@ -349,6 +368,14 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
                     ref={canvasRef}
                     onMouseMove={handleCanvasMouseMove}
                     onMouseLeave={() => setHoverInfo(null)}
+                    onClick={() => {
+                      if (!hoverInfo) return;
+                      setCellLoading(true);
+                      api
+                        .getCellDetail(hoverInfo.cell.cell_id)
+                        .then(setSelectedCell)
+                        .finally(() => setCellLoading(false));
+                    }}
                     style={{
                       width: `${canvasWidth}px`,
                       height: `${VIEWPORT_HEIGHT}px`,
@@ -404,6 +431,136 @@ export const HeatmapPage: React.FC<HeatmapPageProps> = ({
           </div>
         )}
       </div>
+      {/* Selected Cell Drilldown Panel */}
+      {(cellLoading || selectedCell) && (
+        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+          {cellLoading && !selectedCell ? (
+            <div className="text-xs text-slate-500">Loading cell telemetry...</div>
+          ) : (
+            selectedCell && (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-mono font-bold text-base text-slate-900">
+                        {selectedCell.cell.cell_id}
+                      </h3>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium">
+                        {selectedCell.cell.site_id} · {selectedCell.cell.vendor} ·{" "}
+                        {selectedCell.cell.cluster} · {selectedCell.cell.band_mhz} MHz
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${
+                          selectedCell.cell.status === "decommissioned"
+                            ? "bg-slate-200 text-slate-800"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {selectedCell.cell.status}
+                      </span>
+                      {selectedCell.cell.is_sleeping_suspect && (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                          Sleeping Suspect
+                        </span>
+                      )}
+                    </div>
+                    {selectedCell.cell.decommissioned_at_utc && (
+                      <p className="text-xs text-slate-500 mt-1">
+                        Decommissioned at {selectedCell.cell.decommissioned_at_utc} (
+                        {selectedCell.cell.expected_retired} retired intervals)
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCell(null)}
+                    aria-label="Close cell inspection"
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs bg-slate-50 rounded-lg p-3 border border-slate-100">
+                  <div>
+                    <div className="text-slate-500">Traffic</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {selectedCell.cell.total_gb.toFixed(2)} GB
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Mean PRB</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {selectedCell.cell.mean_prb !== null
+                        ? `${selectedCell.cell.mean_prb.toFixed(2)}%`
+                        : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Completeness</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {selectedCell.cell.completeness_pct.toFixed(2)}% (
+                      {selectedCell.cell.missing_readings} missing)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Counter Resets</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {selectedCell.cell.counter_resets}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Down Intervals</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {selectedCell.cell.down_intervals} ({selectedCell.cell.isolated_down_intervals} isolated)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Site Incidents</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {selectedCell.incidents.length}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedCell.incidents.length > 0 && (
+                  <div className="text-xs space-y-1.5">
+                    <div className="font-semibold text-slate-700">
+                      Outage Incidents Affecting {selectedCell.cell.cell_id}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCell.incidents.map((inc) => (
+                        <span
+                          key={inc.incident_id}
+                          className={`px-2.5 py-1 rounded border ${
+                            inc.classification === "planned"
+                              ? "bg-blue-50 border-blue-200 text-blue-800"
+                              : "bg-red-50 border-red-200 text-red-800"
+                          }`}
+                        >
+                          {inc.incident_id} ({inc.classification}, {inc.duration_minutes}m ·{" "}
+                          {formatTimestamp(inc.start_utc, inc.start_ist, timezone, true)})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedCell.sleeping_detail && (
+                  <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-3">
+                    {selectedCell.sleeping_detail.explanation}
+                  </div>
+                )}
+
+                <div className="text-[11px] text-slate-400">
+                  Expected active intervals: {formatNumber(selectedCell.cell.expected_active)} ·
+                  Actual active readings: {formatNumber(selectedCell.cell.actual_active_readings)}
+                </div>
+              </>
+            )
+          )}
+        </section>
+      )}
     </div>
   );
 };

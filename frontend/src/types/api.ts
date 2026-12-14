@@ -273,3 +273,32 @@ export interface PipelineStatsResponse {
     end_utc: string;
   }>;
 }
+
+export interface CellDetailResponse {
+  cell: {
+    cell_id: string;
+    site_id: string;
+    cluster: string;
+    vendor: string;
+    band_mhz: number;
+    status: string;
+    decommissioned_at_utc: string | null;
+    expected_retired: number;
+    expected_active: number;
+    actual_unique: number;
+    actual_active_readings: number;
+    missing_readings: number;
+    completeness_pct: number;
+    total_bytes: number;
+    total_gb: number;
+    counter_resets: number;
+    mean_prb: number | null;
+    empty_prb_count: number;
+    down_intervals: number;
+    isolated_down_intervals: number;
+    is_sleeping_suspect: boolean;
+    heatmap_row: string;
+  };
+  incidents: Incident[];
+  sleeping_detail: SleepingCellSuspect | null;
+}
